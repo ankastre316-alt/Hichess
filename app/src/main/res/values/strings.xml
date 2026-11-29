@@ -1,4 +1,3 @@
 <resources>
     <string name="app_name">REDLINE Chess</string>
-    <string name="redline_accessibility_description">Detects when Chess.com is in the foreground so REDLINE can show its floating launcher. It does not read screen contents.</string>
 </resources>
