@@ -1,0 +1,61 @@
+name: Build CART3R Chess APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Download bundled chess rules library
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js \
+            -o app/src/main/assets/chess.min.js
+
+      - name: Download official Stockfish 19 Android engines
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a
+          mkdir -p /tmp/sf64 /tmp/sf32
+          curl -fL https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz -o /tmp/sf64.tar.gz
+          curl -fL https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-armv7-neon.tar.gz -o /tmp/sf32.tar.gz
+          tar -xzf /tmp/sf64.tar.gz -C /tmp/sf64
+          tar -xzf /tmp/sf32.tar.gz -C /tmp/sf32
+          SF64="$(find /tmp/sf64 -type f -perm /111 | head -n 1)"
+          SF32="$(find /tmp/sf32 -type f -perm /111 | head -n 1)"
+          test -n "$SF64" && test -n "$SF32"
+          cp "$SF64" app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          cp "$SF32" app/src/main/jniLibs/armeabi-v7a/libstockfish.so
+          chmod 755 app/src/main/jniLibs/*/libstockfish.so
+          file app/src/main/jniLibs/*/libstockfish.so
+
+      - name: Build APKs
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: CART3R-Chess-Android-APKs
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
