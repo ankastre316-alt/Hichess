@@ -121,6 +121,7 @@ document.querySelectorAll('#openingList button').forEach(btn=>btn.onclick=()=>{
  game.reset();openings[+btn.dataset.index][1].split(' ').forEach(u=>{try{game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'})}catch(e){}});
  selected=null;render();showTab('boardTab');
 });
-function configureOverlay(){NativeEngine.configureOverlay()}\nwindow.configureOverlay=configureOverlay;window.onEngineLine=onEngineLine;window.onEngineError=onEngineError;window.showTab=showTab;window.undoMove=undoMove;window.newGame=newGame;window.analyzePosition=analyzePosition;window.stopAnalysis=stopAnalysis;window.engineMove=engineMove;window.checkEngine=checkEngine;window.saveSettings=saveSettings;
+function configureOverlay(){NativeEngine.configureOverlay()}
+window.configureOverlay=configureOverlay;window.onEngineLine=onEngineLine;window.onEngineError=onEngineError;window.showTab=showTab;window.undoMove=undoMove;window.newGame=newGame;window.analyzePosition=analyzePosition;window.stopAnalysis=stopAnalysis;window.engineMove=engineMove;window.checkEngine=checkEngine;window.saveSettings=saveSettings;
 checkEngine();render();
 </script></body></html>
