@@ -1,4 +1,4 @@
-name: Build CART3R Chess APK
+name: Build REDLINE Chess APK
 
 on:
   push:
@@ -67,13 +67,28 @@ jobs:
           install -m 755 "$ENGINE32" app/src/main/jniLibs/armeabi-v7a/libstockfish.so
           file app/src/main/jniLibs/*/libstockfish.so
 
+      - name: Validate embedded JavaScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path('app/src/main/assets/index.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script>(.*?)</script>', html, re.S)
+          if len(scripts) != 1:
+              raise SystemExit(f'Expected one inline application script, found {len(scripts)}')
+          Path('/tmp/redline-app.js').write_text(scripts[0], encoding='utf-8')
+          PY
+          node --check /tmp/redline-app.js
+
       - name: Build debug APKs
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CART3R-Chess-Android-APKs
+          name: REDLINE-Chess-Android-APKs
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
