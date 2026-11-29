@@ -1,4 +1,4 @@
-# REDLINE Chess 1.1.0
+# REDLINE Chess 1.2.0
 
 An Android chess-training and analysis app with an offline board and the official Stockfish 19 engine.
 
@@ -8,6 +8,8 @@ An Android chess-training and analysis app with an offline board and the officia
 - Best-move suggestions and candidate principal variations.
 - Sample opening and gambit training lines.
 - Engine-vs-player practice using the **Engine move** control.
+- Best-move arrow on the local training board.
+- Physical keyboard shortcuts: A (analyze), N (new game), U (undo), E (engine move), Esc (stop), 1/2/3 (tabs).
 - Separate ARM64 and ARMv7 APK outputs.
 
 ## Privacy and permissions
@@ -18,7 +20,7 @@ An Android chess-training and analysis app with an offline board and the officia
 - WebView content access is disabled; local file access is limited to bundled app assets.
 
 ## Build APKs with GitHub Actions
-Every push to `main` and manual workflow dispatch triggers the Android build. Open the repository's **Actions** tab, select the latest successful run, and download the `REDLINE-Chess-v1.1.0-Android-APKs` artifact ZIP. Extract it and install the APK matching the phone's CPU architecture. Most modern Android phones use ARM64.
+Every push to `main` and manual workflow dispatch triggers the Android build. Open the repository's **Actions** tab, select the latest successful run, and download the `REDLINE-Chess-v1.2.0-Android-APKs` artifact ZIP. Extract it and install the APK matching the phone's CPU architecture. Most modern Android phones use ARM64.
 
 The workflow produces **debug APKs** for development/testing. They are not Google Play-certified or Play Protect-whitelisted, and the build does not guarantee that Android will allow installation.
 
