@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CART3R Chess</title>
+<style>
+:root{color-scheme:dark;--bg:#080808;--panel:#151014;--line:#61212d;--red:#ff3048;--muted:#aaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f5f5;font:14px system-ui,sans-serif}
+header{padding:15px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+h1{font-size:18px;margin:0;color:var(--red);letter-spacing:1.2px}.sub,.muted{font-size:11px;color:var(--muted)}
+main{max-width:720px;margin:auto;padding:12px;display:grid;gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button,select,input{background:#25191e;color:#fff;border:1px solid #69313c;border-radius:9px;padding:10px;font:inherit}
+button{cursor:pointer}button.primary{background:#8c1428;border-color:#ff4055;font-weight:700}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:85px}
+#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(94vw,520px);margin:10px auto;border:2px solid #8b5960}
+.sq{aspect-ratio:1;border:0;border-radius:0;padding:0;display:grid;place-items:center;font-size:clamp(25px,8vw,48px);color:#111}
+.light{background:#ead7b7}.dark{background:#9c7056}.sq.sel{outline:3px solid #ff3048;outline-offset:-3px}
+.sq.target{box-shadow:inset 0 0 0 5px #54b56b}
+.status{padding:9px;background:#241218;border-radius:8px;color:#ff9aa6;min-height:35px;margin-top:8px}
+.line{background:#25191e;padding:9px;border-radius:8px;font-family:monospace;margin:6px 0;overflow-wrap:anywhere}
+label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
+.hidden{display:none}.moves{font-size:12px;color:#bbb;overflow-wrap:anywhere}
+</style></head><body>
+<header><div><h1>CART3R / CHESS</h1><div class="sub">STOCKFISH 19 • OFFLINE TRAINING & ANALYSIS</div></div><div class="sub" id="engineState">CHECKING ENGINE</div></header>
+<main>
+ <nav class="tabs"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button><button onclick="showTab('openingsTab')">Openings</button><button onclick="showTab('settingsTab')">Settings</button></nav>
+ <section id="boardTab" class="panel">
+  <div class="row"><b>Training board</b><span class="muted" id="turn">White to move</span></div>
+  <div id="board"></div>
+  <div class="row"><button onclick="undoMove()">Undo</button><button onclick="newGame()">New game</button><button class="primary" onclick="engineMove()">Engine move</button></div>
+  <div class="status" id="status">Select a piece, then a highlighted destination.</div><div class="moves" id="history"></div>
+ </section>
+ <section id="analysisTab" class="panel hidden">
+  <b>Position analysis</b><p class="muted">Analyze positions on this app's own board. This app does not read or control Chess.com.</p>
+  <div class="row"><button class="primary" onclick="analyzePosition()">Find best moves</button><button onclick="stopAnalysis()">Stop</button></div>
+  <div class="status" id="eval">Waiting for analysis.</div><div id="lines"></div>
+ </section>
+ <section id="openingsTab" class="panel hidden">
+  <b>Opening & gambit trainer</b><p class="muted">Load a sample line, then continue playing or analyze the position.</p><div id="openingList"></div>
+ </section>
+ <section id="settingsTab" class="panel hidden">
+  <b>Engine configuration</b><p class="muted">Higher settings consume more battery and memory. Start with 1–2 threads on a phone.</p>
+  <div class="row">
+   <label>Search depth<select id="depth"><option>8</option><option selected>14</option><option>18</option><option>22</option><option>26</option></select></label>
+   <label>Candidate lines<select id="multipv"><option>1</option><option selected>3</option><option>5</option></select></label>
+  </div><div class="row">
+   <label>Threads<select id="threads"><option selected>1</option><option>2</option><option>3</option><option>4</option></select></label>
+   <label>Hash memory<select id="hash"><option>16</option><option selected>64</option><option>128</option><option>256</option></select></label>
+  </div>
+  <div class="row"><button onclick="checkEngine()">Check engine</button><button onclick="saveSettings()">Apply settings</button></div>
+  <div class="muted">Engine: official Stockfish 19 Android build. Binary is bundled per CPU architecture by GitHub Actions.</div>
+ </section>
+ <div class="panel muted">CART3R Chess • Local training board • UCI analysis • No Chess.com automation</div>
+</main>
+<script src="chess.min.js"></script><script>
+const game=new Chess();let selected=null,engineLines={};const $=id=>document.getElementById(id);
+const pieces={w:{k:'♔',q:'♕',r:'♖',b:'♗',n:'♘',p:'♙'},b:{k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'}};
+function render(){
+ const root=$('board');root.innerHTML='';const b=game.board();let legal=[];
+ if(selected)legal=game.moves({square:selected,verbose:true}).map(m=>m.to);
+ b.forEach((row,r)=>row.forEach((p,c)=>{
+  const name='abcdefgh'[c]+(8-r),el=document.createElement('button');
+  el.className='sq '+((r+c)%2?'dark':'light');if(selected===name)el.classList.add('sel');if(legal.includes(name))el.classList.add('target');
+  el.textContent=p?pieces[p.color][p.type]:'';el.setAttribute('aria-label',name);el.onclick=()=>tap(name);root.appendChild(el);
+ }));
+ $('turn').textContent=game.turn()==='w'?'White to move':'Black to move';
+ $('history').textContent=game.history().join(' ');
+ $('status').textContent=game.isCheckmate()?'Checkmate':game.isDraw()?'Draw':game.in_check()?'Check':'Select a piece, then a highlighted destination.';
+}
+function tap(sq){
+ if(selected){let m=null;try{m=game.move({from:selected,to:sq,promotion:'q'})}catch(e){}
+  if(m){selected=null;render();return}
+ }
+ const p=game.get(sq);selected=p&&p.color===game.turn()?sq:null;render();
+}
+function newGame(){game.reset();selected=null;engineLines={};NativeEngine.newGame();$('lines').innerHTML='';$('eval').textContent='Waiting for analysis.';render()}
+function undoMove(){game.undo();selected=null;render()}
+function showTab(id){document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));$(id).classList.remove('hidden')}
+function analyzePosition(){
+ engineLines={};$('lines').innerHTML='';$('eval').textContent='Analyzing…';
+ NativeEngine.analyze(game.fen(),+$('depth').value,+$('multipv').value,+$('threads').value,+$('hash').value);
+}
+function stopAnalysis(){NativeEngine.stop();$('eval').textContent='Analysis stopped.'}
+function engineMove(){if(game.game_over())return;$('status').textContent='Engine is calculating…';NativeEngine.playBestMove(game.fen(),+$('depth').value)}
+function checkEngine(){ $('engineState').textContent=NativeEngine.engineAvailable()?'STOCKFISH 19 READY':'ENGINE NOT FOUND'}
+function saveSettings(){$('status').textContent='Settings applied to the next analysis.'}
+function onEngineError(message){$('eval').textContent=message;$('status').textContent=message}
+function onEngineLine(line){
+ if(line.startsWith('info ')){
+  const pv=line.match(/\bpv (.+)$/),score=line.match(/\bscore (cp|mate) (-?\d+)/),depth=line.match(/\bdepth (\d+)/),mpv=line.match(/\bmultipv (\d+)/);
+  if(pv){const n=mpv?mpv[1]:'1',val=score?(score[1]==='cp'?(+score[2]/100).toFixed(2):'Mate '+score[2]):'—';
+   engineLines[n]='Line '+n+' • depth '+(depth?depth[1]:'?')+' • eval '+val+' • '+pv[1];
+   $('lines').innerHTML=Object.keys(engineLines).sort((a,b)=>+a-+b).map(k=>'<div class="line">'+engineLines[k]+'</div>').join('');
+  }
+ }
+ if(line.startsWith('bestmove ')){
+  const u=line.split(/\s+/)[1];$('eval').textContent='Best move: '+u;
+  if(u&&u!=='(none)'&&$('status').textContent==='Engine is calculating…'){
+   try{game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});selected=null;render()}catch(e){$('status').textContent='Engine returned an invalid move.'}
+  }
+ }
+}
+const openings=[
+ ['King’s Gambit','e2e4 e7e5 f2f4'],
+ ['Queen’s Gambit','d2d4 d7d5 c2c4'],
+ ['Evans Gambit','e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4'],
+ ['Italian Game','e2e4 e7e5 g1f3 b8c6 f1c4'],
+ ['Scotch Game','e2e4 e7e5 g1f3 b8c6 d2d4'],
+ ['Sicilian Defence','e2e4 c7c5'],
+ ['French Defence','e2e4 e7e6'],
+ ['Caro-Kann','e2e4 c7c6']
+];
+$('openingList').innerHTML=openings.map((o,i)=>'<div class="line"><b>'+o[0]+'</b><div class="muted">'+o[1]+'</div><button style="margin-top:7px" data-index="'+i+'">Load line</button></div>').join('');
+document.querySelectorAll('#openingList button').forEach(btn=>btn.onclick=()=>{
+ game.reset();openings[+btn.dataset.index][1].split(' ').forEach(u=>{try{game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'})}catch(e){}});
+ selected=null;render();showTab('boardTab');
+});
+window.onEngineLine=onEngineLine;window.onEngineError=onEngineError;window.showTab=showTab;window.undoMove=undoMove;window.newGame=newGame;window.analyzePosition=analyzePosition;window.stopAnalysis=stopAnalysis;window.engineMove=engineMove;window.checkEngine=checkEngine;window.saveSettings=saveSettings;
+checkEngine();render();
+</script></body></html>
