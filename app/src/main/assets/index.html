@@ -34,7 +34,8 @@ label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
  </section>
  <section id="analysisTab" class="panel hidden">
   <b>Position analysis</b><p class="muted">Analyze positions on this app's own board. This app does not read or control Chess.com.</p>
-  <div class="row"><button class="primary" onclick="analyzePosition()">Find best moves</button><button onclick="stopAnalysis()">Stop</button></div>
+  <div class="row"><button class="primary" onclick="analyzePosition()">Find best move + arrow</button><button onclick="stopAnalysis()">Stop</button></div>
+  <div class="muted">Best-move arrows are drawn on this app's training board only. Use manually entered or practice positions.</div>
   <div class="status" id="eval">Waiting for analysis.</div><div id="lines"></div>
  </section>
  <section id="openingsTab" class="panel hidden">
@@ -52,6 +53,13 @@ label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
   </div>
   <div class="row"><button onclick="checkEngine()">Check engine</button><button onclick="saveSettings()">Apply settings</button></div>
   <div class="panel"><b>Privacy & permissions</b><p class="muted">This build does not request Accessibility access or permission to display over other apps. It works as a standalone chess trainer and analyzes only positions entered on its own board.</p></div>
+  <div class="panel"><b>Keyboard shortcuts</b>
+   <div class="row"><span class="line">A — Analyze position</span><span class="line">N — New game</span></div>
+   <div class="row"><span class="line">U — Undo move</span><span class="line">E — Engine move</span></div>
+   <div class="row"><span class="line">Esc — Stop analysis</span><span class="line">1 — Board</span></div>
+   <div class="row"><span class="line">2 — Analysis</span><span class="line">3 — Openings</span></div>
+   <p class="muted">Shortcuts work with a connected physical keyboard. They are disabled while typing in a text field.</p>
+  </div>
   <div class="muted">Engine: official Stockfish 19 Android build. Binary is bundled per CPU architecture by GitHub Actions.</div>
  </section>
  <div class="panel muted">REDLINE Chess • Local training board • UCI analysis • No Chess.com automation</div>
@@ -121,6 +129,22 @@ document.querySelectorAll('#openingList button').forEach(btn=>btn.onclick=()=>{
  game.reset();openings[+btn.dataset.index][1].split(' ').forEach(u=>{try{game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'})}catch(e){}});
  selected=null;render();showTab('boardTab');
 });
+
+document.addEventListener('keydown',e=>{
+ const tag=(e.target&&e.target.tagName||'').toLowerCase();
+ if(['input','textarea','select'].includes(tag)||e.target.isContentEditable)return;
+ if(e.ctrlKey||e.altKey||e.metaKey)return;
+ const k=e.key.toLowerCase();
+ if(k==='a'){e.preventDefault();analyzePosition()}
+ else if(k==='n'){e.preventDefault();newGame()}
+ else if(k==='u'){e.preventDefault();undoMove()}
+ else if(k==='e'){e.preventDefault();engineMove()}
+ else if(k==='escape'){e.preventDefault();stopAnalysis()}
+ else if(k==='1')showTab('boardTab')
+ else if(k==='2')showTab('analysisTab')
+ else if(k==='3')showTab('openingsTab')
+});
+
 window.onEngineLine=onEngineLine;window.onEngineError=onEngineError;window.showTab=showTab;window.undoMove=undoMove;window.newGame=newGame;window.analyzePosition=analyzePosition;window.stopAnalysis=stopAnalysis;window.engineMove=engineMove;window.checkEngine=checkEngine;window.saveSettings=saveSettings;
 checkEngine();render();
 </script></body></html>
