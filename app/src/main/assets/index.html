@@ -23,7 +23,7 @@ label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
 .hidden{display:none}.moves{font-size:12px;color:#bbb;overflow-wrap:anywhere}
 </style></head><body>
 <header><div><h1>REDLINE / CHESS</h1><div class="sub">STOCKFISH 19 • OFFLINE TRAINING & ANALYSIS</div></div><div class="sub" id="engineState">CHECKING ENGINE</div></header>
-<aside id="floatMenu" style="position:fixed;right:12px;bottom:18px;z-index:20;width:190px;background:#17090d;border:1px solid #ff3048;border-radius:13px;padding:9px;box-shadow:0 8px 30px #000b"><div id="dragHandle" style="font-weight:800;color:#ff5264;padding:5px;touch-action:none;cursor:move">⠿ CART3R QUICK MENU</div><div class="row"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button></div></aside>
+<aside id="floatMenu" style="position:fixed;right:12px;bottom:18px;z-index:20;width:190px;background:#17090d;border:1px solid #ff3048;border-radius:13px;padding:9px;box-shadow:0 8px 30px #000b"><div id="dragHandle" style="font-weight:800;color:#ff5264;padding:5px;touch-action:none;cursor:move">⠿ REDLINE QUICK MENU</div><div class="row"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button></div></aside>
 <main>
  <nav class="tabs"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button><button onclick="showTab('openingsTab')">Openings</button><button onclick="showTab('settingsTab')">Settings</button></nav>
  <section id="boardTab" class="panel">
@@ -50,7 +50,7 @@ label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
    <label>Threads<select id="threads"><option selected>1</option><option>2</option><option>3</option><option>4</option></select></label>
    <label>Hash memory<select id="hash"><option>16</option><option selected>64</option><option>128</option><option>256</option></select></label>
   </div>
-  <div class="row"><button onclick="checkEngine()">Check engine</button><button onclick="saveSettings()">Apply settings</button></div>
+  <div class="row"><button onclick="checkEngine()">Check engine</button><button onclick="saveSettings()">Apply settings</button></div>\n  <div class="row"><button class="primary" onclick="configureOverlay()">Enable automatic Chess.com overlay</button></div><p class="muted">Setup: allow display-over-other-apps, then enable “REDLINE app detector” in Android Accessibility settings. It only detects the foreground app; it does not read the chessboard or provide live match moves.</p>
   <div class="muted">Engine: official Stockfish 19 Android build. Binary is bundled per CPU architecture by GitHub Actions.</div>
  </section>
  <div class="panel muted">REDLINE Chess • Local training board • UCI analysis • No Chess.com automation</div>
@@ -120,6 +120,6 @@ document.querySelectorAll('#openingList button').forEach(btn=>btn.onclick=()=>{
  game.reset();openings[+btn.dataset.index][1].split(' ').forEach(u=>{try{game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'})}catch(e){}});
  selected=null;render();showTab('boardTab');
 });
-window.onEngineLine=onEngineLine;window.onEngineError=onEngineError;window.showTab=showTab;window.undoMove=undoMove;window.newGame=newGame;window.analyzePosition=analyzePosition;window.stopAnalysis=stopAnalysis;window.engineMove=engineMove;window.checkEngine=checkEngine;window.saveSettings=saveSettings;
+function configureOverlay(){NativeEngine.configureOverlay()}\nwindow.configureOverlay=configureOverlay;window.onEngineLine=onEngineLine;window.onEngineError=onEngineError;window.showTab=showTab;window.undoMove=undoMove;window.newGame=newGame;window.analyzePosition=analyzePosition;window.stopAnalysis=stopAnalysis;window.engineMove=engineMove;window.checkEngine=checkEngine;window.saveSettings=saveSettings;
 checkEngine();render();
 </script></body></html>
