@@ -1,4 +1,4 @@
-# CART3R Chess Assistant
+# REDLINE Chess Assistant
 
 An Android chess-training and analysis app with an offline board and the official Stockfish 19 engine.
 
@@ -11,8 +11,8 @@ An Android chess-training and analysis app with an offline board and the officia
 - Separate ARM64 and ARMv7 APK outputs.
 
 ## Build APKs with GitHub Actions
-Every push to `main` and manual workflow dispatch triggers **Build CART3R Chess APK**.
-Open the repository's **Actions** tab, select the latest successful run, and download the `CART3R-Chess-Android-APKs` artifact ZIP. Extract it and install the APK matching the phone's CPU architecture. Most modern Android phones use ARM64.
+Every push to `main` and manual workflow dispatch triggers **Build REDLINE Chess APK**.
+Open the repository's **Actions** tab, select the latest successful run, and download the `REDLINE-Chess-Android-APKs` artifact ZIP. Extract it and install the APK matching the phone's CPU architecture. Most modern Android phones use ARM64.
 
 ## Local build
 Requires JDK 17 and Gradle 8.9:
