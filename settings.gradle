@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'CART3RChess'
+rootProject.name = 'REDLINEChess'
 include ':app'
