@@ -1,10 +1,8 @@
 package com.cart3r.chess;
 
 import android.app.Activity;
-import android.content.Intent;
 import android.net.Uri;
-import android.provider.Settings;
-import android.widget.Toast;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -31,9 +29,24 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(true); // Required only for bundled app assets.
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settings.setSafeBrowsingEnabled(true);
+        }
+        WebView.setWebContentsDebuggingEnabled(false);
         web.addJavascriptInterface(new EngineBridge(), "NativeEngine");
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                return !"file".equals(uri.getScheme())
+                    || uri.getPath() == null
+                    || !uri.getPath().startsWith("/android_asset/");
+            }
+        });
         web.setWebChromeClient(new WebChromeClient());
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -88,21 +101,6 @@ public class MainActivity extends Activity {
     }
 
     public final class EngineBridge {
-        @android.webkit.JavascriptInterface
-        public void configureOverlay() {
-            runOnUiThread(() -> {
-                if (!Settings.canDrawOverlays(MainActivity.this)) {
-                    Intent overlay = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                    startActivity(overlay);
-                    Toast.makeText(MainActivity.this, "Allow REDLINE to display over other apps, then return here.", Toast.LENGTH_LONG).show();
-                } else {
-                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                    Toast.makeText(MainActivity.this, "Enable REDLINE app detector in Accessibility settings.", Toast.LENGTH_LONG).show();
-                }
-            });
-        }
-
         @android.webkit.JavascriptInterface
         public boolean engineAvailable() {
             return new java.io.File(getApplicationInfo().nativeLibraryDir, "libstockfish.so").canExecute();
