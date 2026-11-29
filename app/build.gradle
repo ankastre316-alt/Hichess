@@ -1,4 +1,6 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+}
 
 android {
     namespace 'com.cart3r.chess'
@@ -12,6 +14,7 @@ android {
         versionName '1.0.0'
     }
 
+    // Produce a separate APK for each supported Android CPU architecture.
     splits {
         abi {
             enable true
@@ -21,9 +24,16 @@ android {
         }
     }
 
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Stockfish is shipped as an executable in jniLibs. Extract it so
+    // Android can launch it through ProcessBuilder from nativeLibraryDir.
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
             keepDebugSymbols += ['**/libstockfish.so']
         }
     }
