@@ -23,7 +23,7 @@ label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
 .hidden{display:none}.moves{font-size:12px;color:#bbb;overflow-wrap:anywhere}
 </style></head><body>
 <header><div><h1>CART3R / CHESS</h1><div class="sub">STOCKFISH 19 • OFFLINE TRAINING & ANALYSIS</div></div><div class="sub" id="engineState">CHECKING ENGINE</div></header>
-<aside id="floatMenu" style="position:fixed;right:12px;bottom:18px;z-index:20;width:190px;background:#17090d;border:1px solid #ff3048;border-radius:13px;padding:9px;box-shadow:0 8px 30px #000b"><div id="dragHandle" style="font-weight:800;color:#ff5264;padding:5px;touch-action:none;cursor:move">⠿ CART3R QUICK MENU</div><div class="row"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button></div><button style="width:100%;margin-top:6px" onclick="document.getElementById('floatMenu').classList.toggle('hidden')">Hide menu</button></aside>
+<aside id="floatMenu" style="position:fixed;right:12px;bottom:18px;z-index:20;width:190px;background:#17090d;border:1px solid #ff3048;border-radius:13px;padding:9px;box-shadow:0 8px 30px #000b"><div id="dragHandle" style="font-weight:800;color:#ff5264;padding:5px;touch-action:none;cursor:move">⠿ CART3R QUICK MENU</div><div class="row"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button></div></aside>
 <main>
  <nav class="tabs"><button onclick="showTab('boardTab')">Board</button><button onclick="showTab('analysisTab')">Analysis</button><button onclick="showTab('openingsTab')">Openings</button><button onclick="showTab('settingsTab')">Settings</button></nav>
  <section id="boardTab" class="panel">
@@ -43,6 +43,7 @@ label{display:grid;gap:5px;color:#ccc;font-size:12px;flex:1;min-width:120px}
  <section id="settingsTab" class="panel hidden">
   <b>Engine configuration</b><p class="muted">Higher settings consume more battery and memory. Start with 1–2 threads on a phone.</p>
   <div class="row">
+   <label>Playing profile<select id="profile"><option value="balanced">Balanced</option><option value="tactical">Tactical</option><option value="positional">Positional</option><option value="quick">Quick analysis</option></select></label>
    <label>Search depth<select id="depth"><option>8</option><option selected>14</option><option>18</option><option>22</option><option>26</option></select></label>
    <label>Candidate lines<select id="multipv"><option>1</option><option selected>3</option><option>5</option></select></label>
   </div><div class="row">
@@ -76,7 +77,8 @@ function tap(sq){
  }
  const p=game.get(sq);selected=p&&p.color===game.turn()?sq:null;render();
 }
-function drawArrow(uci){const el=$('bestArrow');if(!uci||uci.length<4){el.style.display='none';return}const xy=s=>({x:(s.charCodeAt(0)-97)*100+50,y:(8-Number(s[1]))*100+50});const a=xy(uci.slice(0,2)),b=xy(uci.slice(2,4));el.setAttribute('x1',a.x);el.setAttribute('y1',a.y);el.setAttribute('x2',b.x);el.setAttribute('y2',b.y);el.style.display='block'}\nfunction newGame(){game.reset();selected=null;drawArrow(null);engineLines={};NativeEngine.newGame();$('lines').innerHTML='';$('eval').textContent='Waiting for analysis.';render()}
+function drawArrow(uci){const el=$('bestArrow');if(!uci||uci.length<4){el.style.display='none';return}const xy=s=>({x:(s.charCodeAt(0)-97)*100+50,y:(8-Number(s[1]))*100+50});const a=xy(uci.slice(0,2)),b=xy(uci.slice(2,4));el.setAttribute('x1',a.x);el.setAttribute('y1',a.y);el.setAttribute('x2',b.x);el.setAttribute('y2',b.y);el.style.display='block'}
+function newGame(){game.reset();selected=null;drawArrow(null);engineLines={};NativeEngine.newGame();$('lines').innerHTML='';$('eval').textContent='Waiting for analysis.';render()}
 function undoMove(){game.undo();selected=null;drawArrow(null);render()}
 function showTab(id){document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));$(id).classList.remove('hidden')}
 function analyzePosition(){
@@ -91,7 +93,7 @@ function onEngineError(message){$('eval').textContent=message;$('status').textCo
 function onEngineLine(line){
  if(line.startsWith('info ')){
   const pv=line.match(/\bpv (.+)$/),score=line.match(/\bscore (cp|mate) (-?\d+)/),depth=line.match(/\bdepth (\d+)/),mpv=line.match(/\bmultipv (\d+)/);
-  if(pv){const n=mpv?mpv[1]:'1',first=pv[1].trim().split(/\\s+/)[0];if(n==='1')drawArrow(first);const val=score?(score[1]==='cp'?(+score[2]/100).toFixed(2):'Mate '+score[2]):'—';
+  if(pv){const n=mpv?mpv[1]:'1',first=pv[1].trim().split(/\s+/)[0];if(n==='1')drawArrow(first);const val=score?(score[1]==='cp'?(+score[2]/100).toFixed(2):'Mate '+score[2]):'—';
    engineLines[n]='Line '+n+' • depth '+(depth?depth[1]:'?')+' • eval '+val+' • '+pv[1];
    $('lines').innerHTML=Object.keys(engineLines).sort((a,b)=>+a-+b).map(k=>'<div class="line">'+engineLines[k]+'</div>').join('');
   }
