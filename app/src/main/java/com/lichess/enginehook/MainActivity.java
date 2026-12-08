@@ -87,7 +87,7 @@ public class MainActivity extends AppCompatActivity {
                     new java.io.InputStreamReader(process.getInputStream())
                 );
                 java.io.OutputStream output = process.getOutputStream();
-                output.write("uci\\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                output.write("uci\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 output.flush();
 
                 boolean uciOk = false;
