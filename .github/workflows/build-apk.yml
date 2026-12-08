@@ -1,3 +1,4 @@
+# Rebuild after improving Stockfish startup diagnostics.
 name: Build Android APKs
 
 on:
