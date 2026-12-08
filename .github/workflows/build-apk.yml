@@ -1,0 +1,60 @@
+name: Build Android APKs
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Set up Gradle 8.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.1'
+
+      - name: Download Android ARM64 Stockfish
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L --fail --retry 3 \
+            https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-android-armv8.tar \
+            -o /tmp/stockfish-android-armv8.tar
+          mkdir -p /tmp/stockfish
+          tar -xf /tmp/stockfish-android-armv8.tar -C /tmp/stockfish
+          ENGINE="$(find /tmp/stockfish -type f \( -name 'stockfish-android-armv8' -o -name 'stockfish' \) | head -n 1)"
+          test -n "$ENGINE"
+          cp "$ENGINE" app/src/main/assets/stockfish
+          chmod 755 app/src/main/assets/stockfish
+          file app/src/main/assets/stockfish
+
+      - name: Build APK variants
+        run: |
+          gradle --no-daemon --stacktrace \
+            :app:assembleLegitDebug \
+            :app:assembleEnhancedDebug
+
+      - name: Upload Legit APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lichess-legit-debug-apk
+          path: app/build/outputs/apk/legit/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Enhanced APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lichess-enhanced-debug-apk
+          path: app/build/outputs/apk/enhanced/debug/*.apk
+          if-no-files-found: error
