@@ -1,8 +1,10 @@
 package com.lichess.enginehook;
 
+import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.widget.Button;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -11,6 +13,7 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean engineEnabled = BuildConfig.ENGINE_ENABLED;
     private Process engineProcess;
+    private Button toggleBtn;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -19,20 +22,56 @@ public class MainActivity extends AppCompatActivity {
 
         if (engineEnabled) initializeEngine();
 
-        Button toggleBtn = findViewById(R.id.toggle_button);
+        toggleBtn = findViewById(R.id.toggle_button);
+        updateAccessibilityButton();
+
         toggleBtn.setOnClickListener(v -> {
-            if (engineEnabled) {
-                checkAccessibilityPermission();
-            } else {
+            if (!engineEnabled) {
                 Toast.makeText(this, "Legit mod aktif - Motor kapalı", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (isAccessibilityServiceEnabled()) {
+                Toast.makeText(this, "Erişilebilirlik hizmeti zaten etkin", Toast.LENGTH_LONG).show();
+            } else {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                Toast.makeText(this, "Erişilebilirlik ayarlarından Lichess hizmetini açın", Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateAccessibilityButton();
+    }
+
+    private boolean isAccessibilityServiceEnabled() {
+        String enabledServices = Settings.Secure.getString(
+            getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        );
+        if (enabledServices == null) return false;
+
+        ComponentName expected = new ComponentName(this, OverlayService.class);
+        TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
+        splitter.setString(enabledServices);
+        for (String service : splitter) {
+            ComponentName component = ComponentName.unflattenFromString(service);
+            if (expected.equals(component)) return true;
+        }
+        return false;
+    }
+
+    private void updateAccessibilityButton() {
+        if (toggleBtn == null || !engineEnabled) return;
+        toggleBtn.setText(isAccessibilityServiceEnabled()
+            ? "Erişilebilirlik etkin"
+            : "Erişilebilirlik izni ver");
     }
 
     private void initializeEngine() {
         new Thread(() -> {
             try {
-                // Native libraries are extracted by Android into this executable directory.
                 String stockfishPath = getApplicationInfo().nativeLibraryDir + "/libstockfish.so";
                 java.io.File engineFile = new java.io.File(stockfishPath);
 
@@ -48,7 +87,7 @@ public class MainActivity extends AppCompatActivity {
                     new java.io.InputStreamReader(process.getInputStream())
                 );
                 java.io.OutputStream output = process.getOutputStream();
-                output.write("uci\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                output.write("uci\\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 output.flush();
 
                 boolean uciOk = false;
@@ -87,12 +126,6 @@ public class MainActivity extends AppCompatActivity {
                 ).show());
             }
         }).start();
-    }
-
-    private void checkAccessibilityPermission() {
-        Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-        startActivity(intent);
-        Toast.makeText(this, "Erişilebilirlik ayarlarından hizmeti açın", Toast.LENGTH_LONG).show();
     }
 
     @Override
