@@ -1,40 +1,37 @@
-plugins {
-    id 'com.android.application'
-}
+apply plugin: 'com.android.application'
 
 android {
-    namespace 'com.cart3r.chess'
-    compileSdk 35
-
+    compileSdkVersion 33
     defaultConfig {
-        applicationId 'com.cart3r.chess'
-        minSdk 23
-        targetSdk 34
-        versionCode 3
-        versionName '1.2.0'
+        applicationId "com.lichess.enginehook"
+        minSdkVersion 23
+        targetSdkVersion 33
+        versionCode 1
+        versionName "1.0"
     }
-
-    // Produce a separate APK for each supported Android CPU architecture.
-    splits {
-        abi {
-            enable true
-            reset()
-            include 'arm64-v8a', 'armeabi-v7a'
-            universalApk false
+    
+    productFlavors {
+        legit {
+            applicationIdSuffix ".legit"
+            versionNameSuffix "-legit"
+            buildConfigField "boolean", "ENGINE_ENABLED", "false"
+        }
+        enhanced {
+            applicationIdSuffix ".enhanced"
+            versionNameSuffix "-enhanced"
+            buildConfigField "boolean", "ENGINE_ENABLED", "true"
         }
     }
-
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-
-    // Stockfish is shipped as an executable in jniLibs. Extract it so
-    // Android can launch it through ProcessBuilder from nativeLibraryDir.
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-            keepDebugSymbols += ['**/libstockfish.so']
+    
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.9.0'
 }
