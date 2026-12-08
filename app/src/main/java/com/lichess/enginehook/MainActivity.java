@@ -1,4 +1,3 @@
-// MainActivity.java - Ana Uygulama Girişi
 package com.lichess.enginehook;
 
 import android.os.Bundle;
