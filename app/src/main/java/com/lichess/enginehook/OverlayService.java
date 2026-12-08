@@ -29,21 +29,17 @@ public class OverlayService extends AccessibilityService {
         if (!isRunning) return;
 
         AccessibilityNodeInfo source = event.getSource();
-        if (source != null &&
-            source.getPackageName() != null &&
-            source.getPackageName().toString().contains("lichess")) {
+        if (source != null && source.getPackageName() != null
+                && source.getPackageName().toString().contains("lichess")) {
             analyzeGameState(source);
         }
     }
 
     private void analyzeGameState(AccessibilityNodeInfo rootNode) {
         String fen = extractFEN(rootNode);
-
         if (fen != null && !fen.isEmpty()) {
             String bestMove = getBestMove(fen);
-            if (bestMove != null) {
-                injectMove(bestMove);
-            }
+            if (bestMove != null) injectMove(bestMove);
         }
     }
 
@@ -54,11 +50,10 @@ public class OverlayService extends AccessibilityService {
     private String getBestMove(String fen) {
         try {
             if (engineProcess == null) {
-                String stockfishPath = getFilesDir().getAbsolutePath() + "/stockfish";
+                String stockfishPath = getApplicationInfo().nativeLibraryDir + "/libstockfish.so";
                 ProcessBuilder pb = new ProcessBuilder(stockfishPath);
                 pb.redirectErrorStream(true);
                 engineProcess = pb.start();
-
                 sendUCICommand(engineProcess, "uci");
                 sendUCICommand(engineProcess, "isready");
                 Thread.sleep(1000);
@@ -69,7 +64,6 @@ public class OverlayService extends AccessibilityService {
 
             BufferedReader reader = new BufferedReader(
                 new InputStreamReader(engineProcess.getInputStream()));
-
             String line;
             while ((line = reader.readLine()) != null) {
                 if (line.startsWith("bestmove")) {
@@ -90,9 +84,7 @@ public class OverlayService extends AccessibilityService {
 
     private void simulateTouchForMove(String move) {
         int[] coordinates = calculateMoveCoordinates(move);
-        if (coordinates != null) {
-            performClick(coordinates[0], coordinates[1]);
-        }
+        if (coordinates != null) performClick(coordinates[0], coordinates[1]);
     }
 
     private int[] calculateMoveCoordinates(String move) {
@@ -125,7 +117,6 @@ public class OverlayService extends AccessibilityService {
 
     private void createOverlay() {
         if (overlayView != null) return;
-
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         LayoutInflater inflater = (LayoutInflater) getSystemService(LAYOUT_INFLATER_SERVICE);
         overlayView = inflater.inflate(R.layout.overlay_menu, null);
@@ -137,11 +128,9 @@ public class OverlayService extends AccessibilityService {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         );
-
         params.gravity = Gravity.TOP | Gravity.END;
         params.x = 0;
         params.y = 100;
-
         setupMenuButtons(overlayView);
         windowManager.addView(overlayView, params);
     }
@@ -149,7 +138,6 @@ public class OverlayService extends AccessibilityService {
     private void setupMenuButtons(View view) {
         Button toggleBtn = view.findViewById(R.id.overlay_toggle);
         TextView statusText = view.findViewById(R.id.status_text);
-
         toggleBtn.setOnClickListener(v -> {
             if (isRunning) {
                 statusText.setText("Motor: KAPALI");
@@ -171,21 +159,17 @@ public class OverlayService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-
         AccessibilityServiceInfo info = new AccessibilityServiceInfo();
         info.eventTypes = AccessibilityEvent.TYPE_VIEW_CLICKED |
                           AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
         info.flags = AccessibilityServiceInfo.DEFAULT;
         info.notificationTimeout = 100;
-
         setServiceInfo(info);
     }
 
     @Override
-    public void onInterrupt() {
-        // Interrupt handling.
-    }
+    public void onInterrupt() {}
 
     @Override
     public void onDestroy() {
