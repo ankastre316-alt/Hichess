@@ -1,60 +1,44 @@
-name: Build Android APKs
+name: Build Android APK
 
 on:
   push:
     branches: [ main ]
-  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    - uses: actions/checkout@v3
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: temurin
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
 
-      - name: Set up Gradle 8.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.1'
+    - name: Install dependencies
+      run: |
+        pip install buildozer cython==0.29.33
 
-      - name: Download Stockfish into Android native libraries
-        run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          curl -L --fail --retry 3 \
-            https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-android-armv8.tar \
-            -o /tmp/stockfish-android-armv8.tar
-          mkdir -p /tmp/stockfish
-          tar -xf /tmp/stockfish-android-armv8.tar -C /tmp/stockfish
-          ENGINE="$(find /tmp/stockfish -type f \( -name 'stockfish-android-armv8' -o -name 'stockfish' \) | head -n 1)"
-          test -n "$ENGINE"
-          cp "$ENGINE" app/src/main/jniLibs/arm64-v8a/libstockfish.so
-          chmod 755 app/src/main/jniLibs/arm64-v8a/libstockfish.so
-          file app/src/main/jniLibs/arm64-v8a/libstockfish.so
+    - name: Cache Buildozer global directory
+      uses: actions/cache@v3
+      with:
+        path: /home/runner/.buildozer
+        key: ${{ runner.os }}-buildozer-${{ hashFiles('**/buildozer.spec') }}
 
-      - name: Build APK variants
-        run: |
-          gradle --no-daemon --stacktrace \
-            :app:assembleLegitDebug \
-            :app:assembleEnhancedDebug
-
-      - name: Upload Legit APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: lichess-legit-debug-apk
-          path: app/build/outputs/apk/legit/debug/*.apk
-          if-no-files-found: error
-
-      - name: Upload Enhanced APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: lichess-enhanced-debug-apk
-          path: app/build/outputs/apk/enhanced/debug/*.apk
-          if-no-files-found: error
+    - name: Download Stockfish Binary
+      run: |
+        mkdir -p assets
+        # Resmi Stockfish reposundan en son stabil sürümü indir
+        wget -O assets/stockfish-android-arm64 https://github.com/official-stockfish/Stockfish/releases/download/sf_16.1/stockfish-android-arm64-v8a
+        
+    - name: Build APK with Buildozer
+      run: |
+        chmod +x assets/stockfish-android-arm64
+        buildozer android debug
+        
+    - name: Upload APK artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: lichess-overlay-apk
+        path: bin/*.apk
