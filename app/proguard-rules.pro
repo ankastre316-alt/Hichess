@@ -1,2 +1,0 @@
--keep class com.lichess.enginehook.** { *; }
--dontwarn com.lichess.enginehook.**
