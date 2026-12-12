@@ -1,0 +1,1 @@
+This file ensures the CH3V Trojan Lab APK workflow runs on push.
