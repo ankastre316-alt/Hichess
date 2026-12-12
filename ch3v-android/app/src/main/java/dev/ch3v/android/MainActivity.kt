@@ -1,9 +1,6 @@
 package dev.ch3v.android
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -17,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,13 +41,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readBatteryLevel(): Int {
-        val manager = getSystemService(BATTERY_SERVICE) as BatteryManager
+        val manager = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         return manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             .takeIf { it in 0..100 } ?: -1
     }
 
     private fun readNetworkType(): String {
-        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = manager.activeNetwork ?: return "Offline"
         val caps = manager.getNetworkCapabilities(network) ?: return "Unavailable"
         return when {
@@ -70,8 +68,8 @@ private fun DeviceDashboard(
 ) {
     var battery by remember { mutableIntStateOf(batteryLevel()) }
     var network by remember { mutableStateOf(networkType()) }
+    var enrollmentConsent by remember { mutableStateOf(false) }
 
-    // Refresh when the screen is resumed; all values remain on-device.
     LaunchedEffect(Unit) {
         battery = batteryLevel()
         network = networkType()
@@ -90,11 +88,25 @@ private fun DeviceDashboard(
         InfoCard("Network", network)
 
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Remote administration", style = MaterialTheme.typography.titleMedium)
-                Text("Not connected")
+                Text(if (enrollmentConsent) "Local consent enabled" else "Not connected")
                 Text(
-                    "No remote session is active. Pairing and all remote actions require a future, explicit in-app approval.",
+                    if (enrollmentConsent) {
+                        "You have enabled local enrollment consent on this screen. No server is configured and no device data is being sent."
+                    } else {
+                        "Remote access is off. You must explicitly enable enrollment before a future secure pairing flow can be started."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(
+                    onClick = { enrollmentConsent = !enrollmentConsent },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (enrollmentConsent) "Revoke local consent" else "Enable local enrollment consent")
+                }
+                Text(
+                    "This control only changes this screen's local state. It does not pair a device or enable remote control.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
