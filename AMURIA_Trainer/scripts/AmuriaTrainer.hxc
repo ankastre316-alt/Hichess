@@ -1,0 +1,25 @@
+import funkin.modding.module.Module;
+import funkin.play.PlayState;
+
+/**
+ * AMURIA Trainer — V-Slice scripted module.
+ * Health lock prototype.
+ */
+class AmuriaTrainer extends Module
+{
+    var godModeEnabled:Bool = true;
+
+    public function new()
+    {
+        super("amuria-trainer", 1);
+    }
+
+    override function onUpdate(event)
+    {
+        super.onUpdate(event);
+        var playState = PlayState.instance;
+        if (playState == null) return;
+        if (godModeEnabled && playState.health < 1.0)
+            playState.health = 1.0;
+    }
+}
