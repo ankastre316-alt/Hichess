@@ -1,0 +1,8 @@
+{
+  "title": "AMURIA Trainer",
+  "description": "Offline gameplay trainer for Friday Night Funkin'. Includes a health-lock module.",
+  "contributors": [{"name": "AMURIA TEAM", "role": "Mod developer"}],
+  "api_version": "0.8.8",
+  "mod_version": "1.0.0",
+  "license": "MIT"
+}
