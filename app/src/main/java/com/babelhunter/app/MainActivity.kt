@@ -83,7 +83,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (!scanningActive || !::web.isInitialized) return
             if (analysisBusy) {
-                handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(500L))
+                handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(250L))
                 return
             }
             try {
