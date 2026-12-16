@@ -134,6 +134,7 @@ class MainActivity : Activity() {
         searchRow.addView(searchTerm, LinearLayout.LayoutParams(0, dp(42), 1f))
         scanButton = button("TARA", true) { scanImages() }
         searchRow.addView(scanButton, LinearLayout.LayoutParams(dp(78), dp(42)).apply { leftMargin = dp(7) })
+        searchRow.visibility = View.GONE // Babel Scout kendi başına tarar; kullanıcı arama terimi girmez.
         panel.addView(searchRow)
 
         val autoControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -482,12 +483,12 @@ class MainActivity : Activity() {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                 }
                 row.addView(image, LinearLayout.LayoutParams(dp(104), dp(78)))
-                row.addView(TextView(this).apply { text = item.optString("category") + "\\n" + item.optString("labels"); textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(TextView(this).apply { text = item.optString("category") + "\n" + item.optString("labels") + "\nKoleksiyon: " + item.optString("groupId", "tekil"); textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.setOnClickListener {
                     val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(4)) }
                     val full = ImageView(this).apply { setImageBitmap(BitmapFactory.decodeFile(File(filesDir, item.optString("file")).absolutePath)); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }
                     detail.addView(full, LinearLayout.LayoutParams(-1, dp(240)))
-                    detail.addView(TextView(this).apply { text = item.optString("category") + "\\n" + item.optString("labels"); setTextColor(Color.WHITE); textSize = 14f; setPadding(0, dp(8), 0, dp(8)) })
+                    detail.addView(TextView(this).apply { text = item.optString("category") + "\n" + item.optString("labels") + "\nKoleksiyon: " + item.optString("groupId", "tekil"); setTextColor(Color.WHITE); textSize = 14f; setPadding(0, dp(8), 0, dp(8)) })
                     AlertDialog.Builder(this).setTitle("Fotoğraf detayı").setView(detail)
                         .setNegativeButton("Sil") { _, _ ->
                             val updated = loadItems()
