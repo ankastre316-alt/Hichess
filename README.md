@@ -1,16 +1,17 @@
-# Babel Hunter
+# Babel Hunter Android
 
-Mobile-friendly web hub for exploring the Babel Image Archives.
+An Android app with an in-app WebView. It does not open Chrome or another browser.
 
-## Features
-- Embeds the Surfing Babel anomaly scanner.
-- Opens the official Babelia Universal Slideshow and Image Search.
-- Saves Babelia image locations and notes locally in the current browser.
+## First version
+- Paste any Gallery of Babel URL and open it inside the app.
+- Start / stop automatic page scrolling.
+- Adjust scrolling speed.
+- Use WebView back navigation.
 
-## Deploy
-GitHub Actions deploys the root folder to GitHub Pages on every push to `main`. In repository Settings → Pages, set the build and deployment source to **GitHub Actions** if it is not already selected.
+## Build APK
+1. Open the **Actions** tab in this repository.
+2. Select **Build Babel Hunter APK**.
+3. Choose **Run workflow** if it has not started automatically.
+4. Open the completed run and download the **Babel-Hunter-APK** artifact.
 
-## Limits
-This project does not perform its own computer-vision classification. The embedded scanner is a separate third-party project and may block iframe embedding; use its open link if that happens. Random scanning cannot practically find a particular real-world photograph in the full image archive.
-
-Deployment trigger: Pages workflow added.
+Note: this first build does not yet include AI image recognition. The scrolling control scrolls the current web page; it does not automatically discover or navigate between image URLs.
