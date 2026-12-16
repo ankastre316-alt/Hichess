@@ -50,7 +50,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("babel_hunter", MODE_PRIVATE) }
     private var galleryLimit = 100
     private val seenUrls = mutableSetOf<String>()
-    private val autoScanTask = object : Runnable { override fun run() { if (scrolling) { web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw -> val u=try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_:Exception) { "" }; if(u.startsWith("http")) analyzeAndMaybeSave(u) }; handler.postDelayed(this, scanIntervalMs) } } }
+    private val autoScanTask = object : Runnable { override fun run() { if (scrolling) { web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw -> val u=try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_:Exception) { "" }; if(u.startsWith("http")) analyzeAndMaybeSave(u) }; handler.postDelayed(this, scanIntervalMs.toLong()) } } }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
