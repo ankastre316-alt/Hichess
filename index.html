@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<title>Babel Hunter</title>
+<style>
+:root{color-scheme:dark;--bg:#10131c;--panel:#1a2130;--line:#303b50;--muted:#aab5c8;--text:#f3f6fb;--accent:#b7d5ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#202b42 0,var(--bg) 58%);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);max-width:900px;margin-inline:auto}
+header{padding:26px 4px 14px}h1{font-size:32px;line-height:1.1;margin:0}header p{margin:8px 0;color:var(--muted)}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0 14px}button,.btn{border:1px solid var(--line);border-radius:11px;background:#263249;color:var(--text);padding:11px 12px;font:inherit;font-weight:650;text-decoration:none;cursor:pointer;text-align:center}nav button.active,.primary{background:var(--accent);color:#102039;border-color:var(--accent)}
+.card{background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0}
+h2{font-size:18px;margin:0 0 8px}p{margin:7px 0;color:var(--muted)}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions>*{flex:1}
+iframe{width:100%;height:65vh;min-height:420px;border:1px solid var(--line);border-radius:12px;background:#090c12}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0e1420;color:var(--text);font:inherit;margin:5px 0 10px}
+.item{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;justify-content:space-between;align-items:center;overflow-wrap:anywhere}.item a{color:var(--accent)}
+.small{font-size:12px}.hidden{display:none!important}.pill{display:inline-block;border:1px solid var(--line);padding:3px 8px;border-radius:30px;font-size:12px;color:var(--muted)}
+.note{border-left:3px solid #d8ae62;padding:9px 11px;background:#2a251a;border-radius:7px;color:#eadbbd;font-size:13px}
+footer{padding:16px 4px 28px;color:#7f8ca1;font-size:12px}
+</style>
+</head>
+<body>
+<header><span class="pill">MOBİL WEB · BETA</span><h1>Babel Hunter</h1><p>Babel Image Archives için keşif, anomali tarama ve buluntu arşivi.</p></header>
+<nav>
+<button class="active" data-tab="scanner">Tarayıcı</button><button data-tab="random">Rastgele</button><button data-tab="saved">Arşivim</button>
+</nav>
+<main>
+<section id="scanner">
+<div class="card"><h2>Otomatik anomali tarayıcısı</h2><p>Surfing Babel, Babelia slayt gösterisinden kareleri tarayıp rastgele statikten ayrılan örüntüleri puanlayan bağımsız bir projedir. Bu sayfa tarayıcıyı gömer; gömme engellenirse yeni sekmede aç.</p><div class="actions"><a class="btn primary" href="https://ow-hill.github.io/Surfing-Babel_Claude-Code-Test/" target="_blank" rel="noopener">Tam tarayıcıyı aç</a></div></div>
+<iframe src="https://ow-hill.github.io/Surfing-Babel_Claude-Code-Test/" title="Surfing Babel anomaly scanner" loading="lazy"></iframe>
+</section>
+<section id="random" class="hidden">
+<div class="card"><h2>Babelia evrensel slayt gösterisi</h2><p>Resmî arşiv yaklaşık her üç saniyede bir yeni görsele geçer. Görselin Babelia konum numarasını kopyalayıp Arşivim sekmesinde saklayabilirsin.</p><div class="actions"><a class="btn primary" href="https://babelia.libraryofbabel.info/slideshow.html" target="_blank" rel="noopener">Slayt gösterisini aç</a><a class="btn" href="https://babelia.libraryofbabel.info/imagesearch.html" target="_blank" rel="noopener">Görsel ara / yükle</a></div></div>
+<iframe src="https://babelia.libraryofbabel.info/slideshow.html" title="Babelia universal slideshow" loading="lazy"></iframe>
+</section>
+<section id="saved" class="hidden">
+<div class="card"><h2>Buluntularını kaydet</h2><p>Babelia görsel konum numarasını ve kısa notunu buraya ekle. Kayıtlar yalnızca bu telefondaki tarayıcıda saklanır.</p><label for="address">Babelia konum numarası veya bağlantısı</label><input id="address" placeholder="Babelia #... veya URL" autocomplete="off"><label for="label">Not / etiket</label><input id="label" placeholder="Örn. garip yüz, desen, manzara"><button class="primary" id="save">Buluntuyu kaydet</button><div id="list"></div></div>
+</section>
+</main>
+<div class="card"><h2>Gerçekçi beklenti</h2><p class="note">Arşivde her olası 640×416 görsel bulunur; fakat rastgele taramayla belirli bir fotoğrafı bulmak pratikte mümkün değildir. Anomali tarayıcısı da gerçek yüz/nesne tanıma veya gelecek tahmini yapmaz; yalnızca rastgele statikten farklı piksel örüntülerini öne çıkarır.</p></div>
+<footer>Bağımsız araçlara bağlantı verir; Babelia veya Surfing Babel ile resmî bağlantısı yoktur. Görsellerin yorumu kullanıcıya aittir.</footer>
+<script>
+const tabs=[...document.querySelectorAll('[data-tab]')];
+tabs.forEach(b=>b.addEventListener('click',()=>{tabs.forEach(x=>x.classList.toggle('active',x===b));['scanner','random','saved'].forEach(id=>document.getElementById(id).classList.toggle('hidden',id!==b.dataset.tab));}));
+const KEY='babel-hunter-items-v1';
+const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch{return []}};
+const draw=()=>{const list=document.getElementById('list');const items=read();list.innerHTML='';if(!items.length){list.innerHTML='<p class="small">Henüz kayıt yok.</p>';return}items.slice().reverse().forEach((x,rev)=>{const real=items.length-1-rev;const el=document.createElement('div');el.className='item';const left=document.createElement('div');const title=document.createElement('strong');title.textContent=x.label||'İsimsiz buluntu';const sub=document.createElement('div');sub.className='small';sub.textContent=x.address;left.append(title,sub);const del=document.createElement('button');del.textContent='Sil';del.addEventListener('click',()=>{const a=read();a.splice(real,1);localStorage.setItem(KEY,JSON.stringify(a));draw()});el.append(left,del);list.append(el)})};
+document.getElementById('save').addEventListener('click',()=>{const address=document.getElementById('address').value.trim();const label=document.getElementById('label').value.trim();if(!address){alert('Önce konum numarası veya bağlantı gir.');return}const a=read();a.push({address,label,at:new Date().toISOString()});localStorage.setItem(KEY,JSON.stringify(a));document.getElementById('address').value='';document.getElementById('label').value='';draw()});draw();
+</script>
+</body></html>
