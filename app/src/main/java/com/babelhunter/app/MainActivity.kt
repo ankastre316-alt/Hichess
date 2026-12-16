@@ -309,7 +309,7 @@ class MainActivity : Activity() {
             var back=$back;
             var visible=[...document.querySelectorAll('button,[role="button"],a,[tabindex]')].filter(e=>{
                 var r=e.getBoundingClientRect(),s=getComputedStyle(e);
-                return r.width>12&&r.height>12&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&s.pointerEvents!=='none';
+                return r.width>12&&r.height>12&&r.bottom>0&&r.top<innerHeight&&s.display!=='none';
             });
             var rx=back?/previous|prev|back|left|geri|önceki/i:/next|forward|right|ileri|sonraki/i;
             var labelled=visible.find(e=>rx.test([e.getAttribute('aria-label')||'',e.getAttribute('title')||'',e.getAttribute('data-testid')||'',e.innerText||'',e.className||''].join(' ')));
