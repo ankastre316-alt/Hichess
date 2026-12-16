@@ -801,7 +801,7 @@ class MainActivity : Activity() {
         connection.readTimeout = 8000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-        connection.setRequestProperty("Referer", web.url ?: "")
+        connection.setRequestProperty("Referer", "https://galleryofbabel.com/")
         try {
             connection.connect()
             if (connection.responseCode !in 200..299 || connection.contentLength > 8 * 1024 * 1024) return null
