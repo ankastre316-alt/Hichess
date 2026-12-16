@@ -211,7 +211,7 @@ class MainActivity : Activity() {
                             val bitmap = fetchBitmap(imageUrl) ?: continue
                             val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
                             val labelText = labels.sortedByDescending { it.confidence }.take(5).joinToString(", ") { it.text }
-                            val term = searchTerm.text.toString().trim().lowercase(Locale.ROOT)
+                            val term = requestedTerm
                             val match = term.isBlank() || term.split(Regex("\\s+")).any { word -> word.length > 1 && labelText.lowercase(Locale.ROOT).contains(word) }
                             if (match) matches.add(Match(bitmap, labelText.ifBlank { "Tanımlanamadı" }, imageUrl)) else bitmap.recycle()
                             done++
