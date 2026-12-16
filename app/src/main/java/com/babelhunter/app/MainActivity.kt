@@ -415,7 +415,7 @@ class MainActivity : Activity() {
                     if (::scanPreview.isInitialized) scanPreview.setImageBitmap(preview)
                     if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Babel Scout görüntüyü inceliyor…"
                 }
-                val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)), 3, TimeUnit.SECONDS)
+                val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)), 8, TimeUnit.SECONDS)
                 val strong = labels.filter { it.confidence >= 0.52f }.sortedByDescending { it.confidence }.take(6)
                 seenUrls.add(imageUrl)
                 if (strong.isEmpty()) {
@@ -532,8 +532,8 @@ class MainActivity : Activity() {
     private fun fetchBitmap(imageUrl: String): Bitmap? {
         if (!imageUrl.startsWith("https://") && !imageUrl.startsWith("http://")) return null
         val connection = URL(imageUrl).openConnection() as HttpURLConnection
-        connection.connectTimeout = 400
-        connection.readTimeout = 400
+        connection.connectTimeout = 6000
+        connection.readTimeout = 8000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
         connection.setRequestProperty("Referer", web.url ?: "")
