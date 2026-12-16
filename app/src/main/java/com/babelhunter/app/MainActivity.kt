@@ -259,6 +259,64 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun analyzeAndMaybeSave(imageUrl: String) {
+        if (!seenUrls.add(imageUrl)) return
+        worker.execute {
+            try {
+                val bitmap = fetchBitmap(imageUrl) ?: return@execute
+                val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+                val strong = labels.filter { it.confidence >= 0.52f }.sortedByDescending { it.confidence }.take(6)
+                if (strong.isEmpty()) { bitmap.recycle(); return@execute }
+                val labelText = strong.joinToString(", ") { it.text }
+                val lower = labelText.lowercase(Locale.ROOT)
+                val category = when {
+                    listOf("person","people","human","face","crowd","man","woman","child").any { lower.contains(it) } -> "İnsan"
+                    listOf("animal","dog","cat","bird","horse","fish","wildlife","bear","insect").any { lower.contains(it) } -> "Hayvan"
+                    listOf("building","house","architecture","skyscraper","church","castle","bridge").any { lower.contains(it) } -> "Bina"
+                    listOf("tree","flower","plant","forest","mountain","beach","lake","ocean","landscape").any { lower.contains(it) } -> "Doğa"
+                    listOf("car","vehicle","truck","bicycle","motorcycle","airplane","boat").any { lower.contains(it) } -> "Araç"
+                    listOf("text","document","book","poster","sign","receipt").any { lower.contains(it) } -> "Yazı / Belge"
+                    else -> "Diğer"
+                }
+                val all = JSONArray(prefs.getString("gallery_items", "[]"))
+                if (all.length() >= galleryLimit) { bitmap.recycle(); runOnUiThread { status.text = "Galeri sınırı doldu; ayarlardan artırabilirsin." }; return@execute }
+                val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
+                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 86, it) }
+                bitmap.recycle()
+                all.put(JSONObject().apply { put("file", file.name); put("url", imageUrl); put("labels", labelText); put("category", category); put("savedAt", System.currentTimeMillis()) })
+                prefs.edit().putString("gallery_items", all.toString()).apply()
+                runOnUiThread { status.text = "Bulundu: " + category + " • " + labelText + " • Galeri: " + all.length() + "/" + galleryLimit }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun showSettings() {
+        val options = arrayOf("25 fotoğraf", "50 fotoğraf", "100 fotoğraf", "250 fotoğraf", "500 fotoğraf", "Sınırsız")
+        val values = intArrayOf(25, 50, 100, 250, 500, 100000)
+        val selected = values.indexOf(galleryLimit).let { if (it < 0) 2 else it }
+        AlertDialog.Builder(this).setTitle("Ayarlar • Galeri kayıt sınırı").setSingleChoiceItems(options, selected) { dialog, which ->
+            galleryLimit = values[which]; prefs.edit().putInt("gallery_limit", galleryLimit).apply(); dialog.dismiss()
+            status.text = "Galeri sınırı: " + options[which]
+        }.setNegativeButton("Kapat", null).show()
+    }
+
+    private fun showGallery() {
+        val items = JSONArray(prefs.getString("gallery_items", "[]"))
+        if (items.length() == 0) { AlertDialog.Builder(this).setTitle("Babel Hunter Galerisi").setMessage("Henüz kayıt yok. Otomatik turu başlat; AI bulduklarını buraya kaydedecek.").setPositiveButton("Tamam", null).show(); return }
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        for (i in items.length() - 1 downTo 0) {
+            val item = items.getJSONObject(i)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
+            val image = ImageView(this).apply { val file = File(filesDir, item.optString("file")); if (file.exists()) setImageBitmap(BitmapFactory.decodeFile(file.absolutePath)); scaleType = ImageView.ScaleType.CENTER_CROP }
+            row.addView(image, LinearLayout.LayoutParams(dp(104), dp(78)))
+            row.addView(TextView(this).apply { text = item.optString("category") + "\n" + item.optString("labels"); textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            list.addView(row)
+        }
+        scroll.addView(list)
+        AlertDialog.Builder(this).setTitle("Babel Hunter Galerisi (" + items.length() + "/" + galleryLimit + ")").setView(scroll).setPositiveButton("Kapat", null).show()
+    }
+
     private fun fetchBitmap(imageUrl: String): Bitmap? {
         if (!imageUrl.startsWith("https://") && !imageUrl.startsWith("http://")) return null
         val connection = URL(imageUrl).openConnection() as HttpURLConnection
