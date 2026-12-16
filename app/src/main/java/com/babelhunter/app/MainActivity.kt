@@ -285,11 +285,28 @@ class MainActivity : Activity() {
     }
 
     private fun navigateTour(direction: String) {
-        val key = if (direction == "back") "ArrowLeft" else "ArrowRight"
-        val code = if (direction == "back") 37 else 39
-        val script = """(function(){var k="$key",c=$code;var targets=[document];targets.forEach(function(t){try{t.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));t.dispatchEvent(new KeyboardEvent('keyup',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));}catch(e){}});return "sent "+k;})()"""
+        val back = direction == "back"
+        val script = """(function(){
+            var back=$back;
+            var visible=[...document.querySelectorAll('button,[role="button"],a,[tabindex]')].filter(e=>{
+                var r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                return r.width>12&&r.height>12&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&s.pointerEvents!=='none';
+            });
+            var rx=back?/previous|prev|back|left|geri|önceki/i:/next|forward|right|ileri|sonraki/i;
+            var labelled=visible.find(e=>rx.test([e.getAttribute('aria-label')||'',e.getAttribute('title')||'',e.getAttribute('data-testid')||'',e.innerText||'',e.className||''].join(' ')));
+            if(labelled){labelled.click();return 'labelled-control';}
+            var lower=visible.map(e=>({e:e,r:e.getBoundingClientRect()})).filter(o=>o.r.top>innerHeight*.55&&o.r.width<innerWidth*.4&&o.r.height<innerHeight*.35);
+            if(!lower.length)return 'NOT_FOUND';
+            var maxTop=Math.max(...lower.map(o=>o.r.top));
+            var row=lower.filter(o=>Math.abs(o.r.top-maxTop)<Math.max(28,innerHeight*.07)).sort((x,y)=>x.r.left-y.r.left);
+            if(row.length<2)return 'NOT_FOUND';
+            var target=back?row[0]:row[row.length-1];
+            target.e.click();
+            return 'bottom-manual-arrow';
+        })()"""
         web.evaluateJavascript(script) { result ->
-            if (scrolling) status.text = if (direction == "back") "Önceki görsele geçiş komutu gönderildi" else "Sonraki görsele geçiş komutu gönderildi"
+            val outcome = result?.trim('"') ?: "NOT_FOUND"
+            status.text = if (outcome.contains("NOT_FOUND")) "Alt manuel ok düğmesi bulunamadı; geçiş yapılmadı." else "Manuel görsel geçişi tetiklendi."
         }
     }
 
