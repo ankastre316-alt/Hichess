@@ -26,7 +26,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val defaultStartUrl = "https://www.galleryofbabel.com/"
+    private val defaultStartUrl = "https://galleryofbabel.com/tour"
     private lateinit var web: WebView
     private lateinit var address: EditText
     private lateinit var status: TextView
@@ -91,8 +91,8 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
-                    status.text = "Gallery of Babel hazır • Otomatik görsel geçişi aktif"
-                    if (!scrolling) postDelayed({ startScroll() }, 900)
+                    status.text = "Gallery of Babel turu yüklendi • Kontroller aranıyor"
+                    if (!scrolling) postDelayed({ startScroll() }, 1800)
                 }
             }
             webChromeClient = WebChromeClient()
@@ -174,45 +174,30 @@ class MainActivity : Activity() {
     }
 
     private fun startScroll() {
-        if (web.url == null) { status.text = "Önce bir web sitesi aç."; return }
+        if (web.url == null) { status.text = "Önce tur sayfasını aç."; return }
         if (scrolling) return
         scrolling = true
-        status.text = "Görseller arasında otomatik geçiş başladı"
+        status.text = "Tur kontrolleri aranıyor…"
         val script = """
             (function(){
               if(window.__bhTimer) clearInterval(window.__bhTimer);
-              window.__bhSpeed=$speed;
-              window.__bhIndex=-1;
-              window.__bhLastMove=0;
-              window.__bhImages=function(){
-                return Array.from(document.querySelectorAll('img')).filter(function(i){
-                  var r=i.getBoundingClientRect();
-                  var s=i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src');
-                  return !!s && (i.naturalWidth>60 || r.width>80) && (i.naturalHeight>40 || r.height>60);
-                });
+              window.__bhSpeed=${speed}; window.__bhStarted=false;
+              window.__bhFind=function(pattern){var nodes=Array.from(document.querySelectorAll("button,[role=button],a,[title],[aria-label]"));return nodes.find(function(el){var t=[el.innerText,el.textContent,el.getAttribute("aria-label"),el.getAttribute("title")].filter(Boolean).join(" ").replace(/\\s+/g," ").trim();return pattern.test(t)&&el.getClientRects().length>0;});};
+              window.__bhClick=function(el){if(!el)return false;try{el.click();return true;}catch(e){return false;}};
+              window.__bhStep=function(){
+                var play=window.__bhFind(/play\\s*tour\\s*forward|tour\\s*forward|play\\s*forward/i);
+                var pause=window.__bhFind(/pause\\s*tour|pause\\s*forward/i);
+                if(!window.__bhStarted&&play){window.__bhStarted=window.__bhClick(play);return;}
+                if(window.__bhStarted&&pause)return;
+                var next=window.__bhFind(/^(next|forward|right|next exhibit|ileri|sonraki)($|\\s)/i)||window.__bhFind(/arrow.?right|chevron.?right/i);
+                if(next){window.__bhClick(next);return;}
+                try{document.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",code:"ArrowRight",keyCode:39,which:39,bubbles:true}));document.dispatchEvent(new KeyboardEvent("keyup",{key:"ArrowRight",code:"ArrowRight",keyCode:39,which:39,bubbles:true}));}catch(e){}
               };
-              window.__bhSetSpeed=function(v){window.__bhSpeed=v;};
-              window.__bhTimer=setInterval(function(){
-                var imgs=window.__bhImages();
-                var now=Date.now();
-                if(imgs.length && now-window.__bhLastMove>2400){
-                  window.__bhIndex=(window.__bhIndex+1)%imgs.length;
-                  var el=imgs[window.__bhIndex];
-                  try{el.scrollIntoView({behavior:'smooth',block:'center',inline:'nearest'});}catch(e){}
-                  window.__bhLastMove=now;
-                } else if(!imgs.length){
-                  var sc=document.scrollingElement||document.documentElement;
-                  var max=Math.max(0,sc.scrollHeight-window.innerHeight);
-                  var next=sc.scrollTop+window.__bhSpeed*3;
-                  if(next>=max-2){sc.scrollTop=0;} else {sc.scrollTop=next;}
-                }
-              },80);
-              return 'started';
+              window.__bhTimer=setInterval(window.__bhStep,Math.max(900,Math.round(1500/Math.max(1,window.__bhSpeed/3))));window.__bhStep();return "tour automation active";
             })();
         """.trimIndent()
-        web.evaluateJavascript(script, null)
+        web.evaluateJavascript(script, null) { result -> status.text = if (result?.contains("active") == true) "Otomatik tur başladı • İleri gezinme aktif" else "Tur kontrolleri yükleniyor…" }
     }
-
     private fun stopScroll() {
         scrolling = false
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
