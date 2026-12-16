@@ -19,6 +19,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Download MobileNetV3 image embedding model
+        run: |
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 --output app/src/main/assets/mobilenet_v3_small.tflite https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite
+          test -s app/src/main/assets/mobilenet_v3_small.tflite
+          ls -lh app/src/main/assets/mobilenet_v3_small.tflite
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
