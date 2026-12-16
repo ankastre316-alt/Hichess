@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var scanPreview: ImageView
     private lateinit var scanFrameLabel: TextView
     private var scanFrameCount = 0
+    private var analysisBusy = false
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -318,7 +319,8 @@ class MainActivity : Activity() {
     }
 
     private fun analyzeAndMaybeSave(imageUrl: String) {
-        if (seenUrls.contains(imageUrl) || !scanningUrls.add(imageUrl)) return
+        if (analysisBusy || seenUrls.contains(imageUrl) || !scanningUrls.add(imageUrl)) return
+        analysisBusy = true
         scanFrameCount++
         val frameNo = scanFrameCount
         runOnUiThread {
@@ -370,6 +372,7 @@ class MainActivity : Activity() {
                 runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz tamamlanamadı; sonraki görsele geçiliyor." }
             } finally {
                 scanningUrls.remove(imageUrl)
+                analysisBusy = false
             }
         }
     }
