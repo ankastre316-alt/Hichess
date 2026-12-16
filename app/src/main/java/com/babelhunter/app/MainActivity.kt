@@ -271,7 +271,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(autoTourTask)
         speed = prefs.getInt("tour_speed", 5)
         objectDetectionEnabled = prefs.getBoolean("object_detection_enabled", true)
-        autoSaveEnabled = prefs.getBoolean("auto_save_enabled", true)
+        autoSaveEnabled = prefs.getBoolean("auto_save_enabled", false)
         scanningActive = true
         status.text = "Babel Scout etkin • Görünen ekran karesi yakalanıyor"
         captureCurrentFrame()
@@ -557,9 +557,9 @@ class MainActivity : Activity() {
             } catch (_: Exception) { emptyList<com.google.mlkit.vision.objects.DetectedObject>() }
             else emptyList()
             val collected = linkedSetOf<String>()
-            fullLabels.filter { it.confidence >= 0.30f }.sortedByDescending { it.confidence }.take(10).forEach { collected.add(it.text) }
+            fullLabels.filter { it.confidence >= 0.58f }.sortedByDescending { it.confidence }.take(10).forEach { collected.add(it.text) }
             detectedObjects.take(6).forEach { obj ->
-                obj.labels.filter { it.confidence >= 0.35f }.forEach { collected.add(it.text) }
+                obj.labels.filter { it.confidence >= 0.58f }.forEach { collected.add(it.text) }
                 val box = obj.boundingBox
                 val left = box.left.coerceIn(0, frame.width - 1)
                 val top = box.top.coerceIn(0, frame.height - 1)
@@ -571,7 +571,7 @@ class MainActivity : Activity() {
                         val cropLabels = try {
                             Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0)), 5, TimeUnit.SECONDS)
                         } catch (_: Exception) { emptyList<com.google.mlkit.vision.label.ImageLabel>() }
-                        cropLabels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(4).forEach { collected.add(it.text) }
+                        cropLabels.filter { it.confidence >= 0.58f }.sortedByDescending { it.confidence }.take(4).forEach { collected.add(it.text) }
                     } finally { crop.recycle() }
                 }
             }
@@ -580,6 +580,14 @@ class MainActivity : Activity() {
                 return
             }
             val labelText = collected.take(12).joinToString(", ")
+            val category = inferCategory(labelText)
+            val strongLabelCount = fullLabels.count { it.confidence >= 0.68f }
+            val strongObjectCount = detectedObjects.count { obj -> obj.labels.any { it.confidence >= 0.68f } }
+            val meaningfulFinding = category != "Diğer" && (strongLabelCount >= 1 || strongObjectCount >= 1)
+            if (!meaningfulFinding) {
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Güvenilir/ayırt edici bulgu yok; kaydedilmedi." }
+                return
+            }
             if (!autoSaveEnabled) {
                 runOnUiThread {
                     status.text = "Babel Scout analiz etti: " + inferCategory(labelText) + " • " + labelText
@@ -588,8 +596,11 @@ class MainActivity : Activity() {
                 return
             }
             val visualHash = perceptualHash(frame)
-            val category = inferCategory(labelText)
             val all = JSONArray(prefs.getString("gallery_items", "[]"))
+            if (all.length() >= galleryLimit) {
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Galeri kapasitesi dolu; kaydedilmedi." }
+                return
+            }
             if (isNearDuplicate(all, visualHash)) {
                 runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Neredeyse aynı görsel; tekrar kaydedilmedi." }
                 return
@@ -708,13 +719,13 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean("object_detection_enabled", true)
         }
         val saveSwitch = Switch(this).apply {
-            text = "Bulunan kareleri özel galeriye kaydet"
+            text = "Yalnızca seçilen kaliteli görselleri özel galeriye kaydet"
             setTextColor(Color.WHITE)
-            isChecked = prefs.getBoolean("auto_save_enabled", true)
+            isChecked = prefs.getBoolean("auto_save_enabled", false)
         }
         content.addView(objectSwitch)
         content.addView(TextView(this).apply {
-            text = "Kapalıysa yalnızca genel görsel etiketleme yapılır."
+            text = "Kayıt varsayılan olarak kapalıdır. Açarsan yalnızca güçlü ve anlamlı AI bulguları kaydedilir; sıradan veya geçersiz kareler atlanır."
             textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 0, 0, dp(8))
         })
         content.addView(saveSwitch)
