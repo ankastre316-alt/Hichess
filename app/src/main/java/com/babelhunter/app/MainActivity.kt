@@ -3,6 +3,9 @@ package com.babelhunter.app
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -11,63 +14,77 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
 import android.text.InputType
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.google.android.gms.tasks.Tasks
+import org.json.JSONArray
+import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var address: EditText
     private lateinit var status: TextView
+    private lateinit var searchTerm: EditText
+    private lateinit var scanButton: Button
+    private lateinit var results: LinearLayout
+    private lateinit var resultScroller: HorizontalScrollView
+    private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
+    private val worker = Executors.newSingleThreadExecutor()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var scrolling = false
     private var speed = 3
-    private var tick = 0
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var scanId = 0
     private val scrollTask = object : Runnable {
         override fun run() {
             if (!scrolling) return
-            web.evaluateJavascript("window.scrollBy(0, $speed);", null)
-            handler.postDelayed(this, 80)
+            web.evaluateJavascript("window.scrollBy(0," + speed + ")", null)
+            handler.postDelayed(this, 32)
         }
     }
+    private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(10, 15, 28)
-        window.navigationBarColor = Color.rgb(10, 15, 28)
+        window.statusBarColor = Color.rgb(8, 13, 25)
+        window.navigationBarColor = Color.rgb(8, 13, 25)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 12, 12, 8)
-            setBackgroundColor(Color.rgb(10, 15, 28))
+            setPadding(dp(14), dp(10), dp(14), dp(8))
+            setBackgroundColor(Color.rgb(8, 13, 25))
         }
-        val title = TextView(this).apply {
-            text = "BABEL HUNTER"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(4, 8, 4, 12)
-        }
-        root.addView(title)
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(2, dp(5), 2, dp(12)) }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(TextView(this).apply { text = "BABEL HUNTER"; textSize = 21f; letterSpacing = .08f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
+        brand.addView(TextView(this).apply { text = "WEB KEŞİF  •  AI GÖRSEL ANALİZİ"; textSize = 9f; letterSpacing = .08f; setTextColor(Color.rgb(132, 154, 185)) })
+        header.addView(brand)
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(TextView(this).apply { text = "● HAZIR"; textSize = 10f; setTextColor(Color.rgb(74, 222, 128)); setPadding(dp(9), dp(6), dp(9), dp(6)); background = bg(Color.rgb(20, 48, 43), 20) })
+        root.addView(header)
+
+        val addressBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = bg(Color.rgb(23, 34, 54), 14); setPadding(dp(8), dp(3), dp(4), dp(3)) }
         address = EditText(this).apply {
-            hint = "Gallery of Babel bağlantısını yapıştır"
+            hint = "Web adresini yapıştır"
             textSize = 13f
             setSingleLine(true)
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            setPadding(12, 0, 12, 0)
+            setHintTextColor(Color.rgb(130, 147, 172))
+            setPadding(dp(8), 0, dp(8), 0)
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
-            setBackgroundColor(Color.rgb(31, 41, 59))
+            background = null
         }
-        bar.addView(address, LinearLayout.LayoutParams(0, 48, 1f))
-        val go = button("GİT") { loadAddress() }
-        bar.addView(go, LinearLayout.LayoutParams(68, 48).apply { leftMargin = 6 })
-        root.addView(bar)
-        status = TextView(this).apply {
-            text = "Bağlantıyı yapıştırıp GİT'e bas."
-            textSize = 12f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(4, 8, 4, 8)
-        }
+        addressBar.addView(address, LinearLayout.LayoutParams(0, dp(44), 1f))
+        addressBar.addView(button("AÇ", true) { loadAddress() }, LinearLayout.LayoutParams(dp(66), dp(40)))
+        root.addView(addressBar)
+
+        status = TextView(this).apply { text = "Bir web sitesi aç; sonra görselleri tara."; textSize = 11f; setTextColor(Color.rgb(151, 169, 195)); setPadding(dp(3), dp(7), dp(3), dp(7)) }
         root.addView(status)
+
         web = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
             settings.javaScriptEnabled = true
@@ -79,85 +96,191 @@ class MainActivity : Activity() {
             settings.displayZoomControls = false
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    status.text = url ?: "Sayfa yüklendi"
                     if (!url.isNullOrBlank()) address.setText(url)
+                    status.text = "Sayfa hazır • Görsel taraması başlatılabilir"
                 }
             }
             webChromeClient = WebChromeClient()
         }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 0) }
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(button("▶ Başlat") { startScroll() }, LinearLayout.LayoutParams(0, 48, 1f).apply { rightMargin = 4 })
-        row1.addView(button("Ⅱ Durdur") { stopScroll() }, LinearLayout.LayoutParams(0, 48, 1f).apply { leftMargin = 4; rightMargin = 4 })
-        row1.addView(button("↶ Geri") { if (web.canGoBack()) web.goBack() else web.evaluateJavascript("window.scrollTo(0,0)", null) }, LinearLayout.LayoutParams(0, 48, 1f).apply { leftMargin = 4 })
-        controls.addView(row1)
-        val settingsTitle = TextView(this).apply {
-            text = "KEŞİF AYARLARI"
+
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.rgb(17, 27, 45), 17); setPadding(dp(11), dp(9), dp(11), dp(8)) }
+        panel.addView(TextView(this).apply { text = "GÖRSEL AVCISI"; textSize = 11f; letterSpacing = .1f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(192, 209, 232)) })
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(7)) }
+        searchTerm = EditText(this).apply {
+            hint = "Ne arıyorsun? Örn: cat, building"
             textSize = 12f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(4, 10, 4, 2)
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(130, 147, 172))
+            setPadding(dp(10), 0, dp(8), 0)
+            background = bg(Color.rgb(29, 43, 65), 11)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
-        controls.addView(settingsTitle)
-        val speedLabel = TextView(this).apply { text = "Kaydırma hızı: 3"; textSize = 12f; setTextColor(Color.WHITE) }
-        controls.addView(speedLabel)
+        searchRow.addView(searchTerm, LinearLayout.LayoutParams(0, dp(42), 1f))
+        scanButton = button("TARA", true) { scanImages() }
+        searchRow.addView(scanButton, LinearLayout.LayoutParams(dp(78), dp(42)).apply { leftMargin = dp(7) })
+        panel.addView(searchRow)
+
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(button("▶ Başlat", false) { startScroll() }, LinearLayout.LayoutParams(0, dp(39), 1f).apply { rightMargin = dp(4) })
+        controls.addView(button("Ⅱ Durdur", false) { stopScroll() }, LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        controls.addView(button("↶ Geri", false) { if (web.canGoBack()) web.goBack() else web.evaluateJavascript("window.scrollTo(0,0)", null) }, LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(4) })
+        panel.addView(controls)
+
+        val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val speedText = TextView(this).apply { text = "HIZ  " + speed; textSize = 9f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(150, 170, 198)) }
+        speedRow.addView(speedText)
         val seek = SeekBar(this).apply {
-            max = 20
-            progress = 3
+            max = 9
+            progress = 2
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(65, 132, 242))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
-                    speed = (p + 1)
-                    speedLabel.text = "Kaydırma hızı: $speed"
-                }
+                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) { speed = p + 1; speedText.text = "HIZ  " + speed }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        controls.addView(seek)
-        val note = TextView(this).apply {
-            text = "Tarayıcı uygulamanın içindedir. Otomatik kaydırma sayfanın görünür alanını ilerletir. AI görsel analizi sonraki sürümde eklenecek."
-            textSize = 10f
-            setTextColor(Color.rgb(148, 163, 184))
-        }
-        controls.addView(note)
-        root.addView(controls)
+        speedRow.addView(seek, LinearLayout.LayoutParams(0, dp(27), 1f).apply { leftMargin = dp(12) })
+        panel.addView(speedRow)
+        resultScroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
+        results = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        resultScroller.addView(results)
+        panel.addView(resultScroller)
+        root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setContentView(root)
-        address.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_GO) { loadAddress(); true } else false
-        }
+
+        address.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_GO) { loadAddress(); true } else false }
+        searchTerm.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEARCH) { scanImages(); true } else false }
     }
 
-    private fun button(label: String, action: () -> Unit) = Button(this).apply {
-        text = label
-        textSize = 11f
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(37, 99, 235)))
-        setOnClickListener { action() }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun bg(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+    private fun button(label: String, primary: Boolean, action: () -> Unit) = Button(this).apply {
+        text = label; textSize = 11f; isAllCaps = false; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE); background = bg(if (primary) Color.rgb(43, 105, 224) else Color.rgb(34, 49, 72), 11)
+        stateListAnimator = null; setPadding(dp(4), 0, dp(4), 0); setOnClickListener { action() }
     }
 
     private fun loadAddress() {
         var url = address.text.toString().trim()
-        if (url.isBlank()) { status.text = "Önce bağlantı gir."; return }
-        if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
+        if (url.isBlank()) { status.text = "Önce bir web adresi gir."; return }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url
         stopScroll()
         web.loadUrl(url)
         status.text = "Sayfa yükleniyor…"
     }
 
     private fun startScroll() {
-        if (web.url == null) { status.text = "Önce bir bağlantı aç."; return }
-        if (!scrolling) {
-            scrolling = true
-            status.text = "Otomatik kaydırma açık"
-            handler.post(scrollTask)
-        }
+        if (web.url == null) { status.text = "Önce bir web sitesi aç."; return }
+        if (!scrolling) { scrolling = true; status.text = "Otomatik kaydırma açık"; handler.post(scrollTask) }
     }
 
     private fun stopScroll() {
         scrolling = false
         handler.removeCallbacks(scrollTask)
-        if (::status.isInitialized) status.text = "Kaydırma durduruldu"
+        if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Kaydırma durduruldu"
+    }
+
+    private fun scanImages() {
+        if (web.url == null) { status.text = "Önce bir web sitesi aç."; return }
+        scanId++
+        val id = scanId
+        scanButton.isEnabled = false
+        scanButton.text = "TARANIYOR"
+        results.removeAllViews()
+        resultScroller.visibility = View.GONE
+        status.text = "Sayfadaki görseller taranıyor…"
+        val js = "(function(){var a=[...document.images].map(i=>i.currentSrc||i.src||i.getAttribute('data-src')).filter(Boolean);return JSON.stringify([...new Set(a)].filter(u=>/^https?:/i.test(u)).slice(0,40));})()"
+        web.evaluateJavascript(js) { raw ->
+            if (id != scanId) return@evaluateJavascript
+            try {
+                val text = JSONTokener(raw).nextValue() as? String ?: "[]"
+                val arr = JSONArray(text)
+                val urls = (0 until arr.length()).map { arr.getString(it) }.distinct()
+                if (urls.isEmpty()) { finishEmpty(id); return@evaluateJavascript }
+                status.text = urls.size.toString() + " görsel bulundu; cihazda analiz ediliyor…"
+                worker.execute {
+                    val matches = mutableListOf<Match>()
+                    var done = 0
+                    for (imageUrl in urls) {
+                        if (id != scanId) break
+                        try {
+                            val bitmap = fetchBitmap(imageUrl) ?: continue
+                            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+                            val labelText = labels.sortedByDescending { it.confidence }.take(5).joinToString(", ") { it.text }
+                            val term = searchTerm.text.toString().trim().lowercase(Locale.ROOT)
+                            val match = term.isBlank() || term.split(Regex("\\s+")).any { word -> word.length > 1 && labelText.lowercase(Locale.ROOT).contains(word) }
+                            if (match) matches.add(Match(bitmap, labelText.ifBlank { "Tanımlanamadı" }, imageUrl)) else bitmap.recycle()
+                            done++
+                            runOnUiThread { if (id == scanId) status.text = "Analiz " + done + " / " + urls.size }
+                        } catch (_: Exception) { }
+                    }
+                    runOnUiThread { showMatches(id, matches, done) }
+                }
+            } catch (_: Exception) { finishEmpty(id) }
+        }
+    }
+
+    private fun fetchBitmap(imageUrl: String): Bitmap? {
+        if (!imageUrl.startsWith("https://") && !imageUrl.startsWith("http://")) return null
+        val connection = URL(imageUrl).openConnection() as HttpURLConnection
+        connection.connectTimeout = 7000
+        connection.readTimeout = 7000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+        connection.setRequestProperty("Referer", web.url ?: "")
+        try {
+            connection.connect()
+            if (connection.responseCode !in 200..299 || connection.contentLength > 8 * 1024 * 1024) return null
+            val bytes = connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if (total > 8 * 1024 * 1024) return null
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        } finally { connection.disconnect() }
+    }
+
+    private fun showMatches(id: Int, matches: List<Match>, checked: Int) {
+        if (id != scanId) return
+        scanButton.isEnabled = true
+        scanButton.text = "TEKRAR TARA"
+        results.removeAllViews()
+        if (matches.isEmpty()) {
+            resultScroller.visibility = View.GONE
+            status.text = if (checked == 0) "Analiz edilebilir görsel bulunamadı." else checked.toString() + " görsel incelendi; eşleşme yok."
+            return
+        }
+        resultScroller.visibility = View.VISIBLE
+        matches.forEach { item ->
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.rgb(29, 43, 64), 11); setPadding(dp(6), dp(6), dp(6), dp(6)) }
+            card.addView(ImageView(this).apply { setImageBitmap(item.bitmap); scaleType = ImageView.ScaleType.CENTER_CROP }, LinearLayout.LayoutParams(dp(112), dp(76)))
+            card.addView(TextView(this).apply { text = item.labels; textSize = 10f; maxLines = 3; setTextColor(Color.WHITE); setPadding(0, dp(5), 0, 0) }, LinearLayout.LayoutParams(dp(112), LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.setOnClickListener { web.loadUrl(item.url) }
+            results.addView(card, LinearLayout.LayoutParams(dp(124), LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        }
+        status.text = checked.toString() + " görsel analiz edildi • " + matches.size + " eşleşme"
+    }
+
+    private fun finishEmpty(id: Int) {
+        if (id != scanId) return
+        scanButton.isEnabled = true
+        scanButton.text = "TEKRAR TARA"
+        status.text = "Sayfada taranabilir görsel bulunamadı."
     }
 
     override fun onBackPressed() {
@@ -166,7 +289,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopScroll()
+        scanId++
         if (::web.isInitialized) web.destroy()
+        if (labeler.isInitialized()) labeler.close()
+        worker.shutdownNow()
         super.onDestroy()
     }
 }
