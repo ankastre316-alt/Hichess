@@ -74,50 +74,12 @@ class MainActivity : Activity() {
     private val seenUrls = mutableSetOf<String>()
     private val autoTourTask = object : Runnable {
         override fun run() {
-            if (!scrolling) return
-            navigateTour("next")
-            handler.postDelayed(this, (1100L - speed * 95L).coerceAtLeast(150L))
-        }
-    }
-    private val autoScanTask = object : Runnable {
-        override fun run() {
-            if (!scanningActive || !::web.isInitialized) return
-            if (analysisBusy) {
-                handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(250L))
-                return
+            if (!scrolling || analysisBusy) return
+            navigateTour("next") {
+                handler.postDelayed({
+                    if (scrolling && !analysisBusy) captureCurrentFrame()
+                }, 450L)
             }
-            try {
-                val full = Bitmap.createBitmap(web.width.coerceAtLeast(1), web.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                web.draw(Canvas(full))
-                val left = (full.width * 0.04f).toInt()
-                val top = (full.height * 0.08f).toInt()
-                val width = (full.width * 0.92f).toInt().coerceAtLeast(1)
-                val height = (full.height * 0.82f).toInt().coerceAtLeast(1)
-                val frame = Bitmap.createBitmap(full, left, top, width.coerceAtMost(full.width-left), height.coerceAtMost(full.height-top))
-                full.recycle()
-                runOnUiThread {
-                    if (::scanPreview.isInitialized) {
-                        val preview = Bitmap.createScaledBitmap(frame, 480, (480f * frame.height / frame.width).toInt().coerceAtLeast(1), true)
-                        scanPreview.setImageBitmap(preview)
-                    }
-                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Babel Scout • Kare yakalandı, değişim kontrol ediliyor…"
-                }
-                analysisBusy = true
-                worker.execute {
-                    try {
-                        val fingerprint = frameFingerprint(frame)
-                        if (fingerprint == candidateFrameFingerprint) candidateFrameCount++ else {
-                            candidateFrameFingerprint = fingerprint
-                            candidateFrameCount = 1
-                        }
-                        if (candidateFrameCount >= 2 && fingerprint != lastFrameFingerprint) {
-                            lastFrameFingerprint = fingerprint
-                            analyzeCapturedFrame(frame)
-                        } else { frame.recycle(); analysisBusy = false }
-                    } catch (_: Exception) { if (!frame.isRecycled) frame.recycle(); analysisBusy = false }
-                }
-            } catch (_: Exception) { analysisBusy = false }
-            if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(250L))
         }
     }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
@@ -179,9 +141,8 @@ class MainActivity : Activity() {
                     status.text = "Gallery of Babel yüklendi • Görsel alanı hazırlanıyor"
                     lastObservedImageUrl = ""
                     view?.evaluateJavascript("(function(){document.documentElement.style.background='#05080f';document.body.style.background='#05080f';var ns=[...document.querySelectorAll('img,canvas,video')];var a=ns.map(e=>({e:e,r:e.getBoundingClientRect()})).filter(o=>o.r.width>120&&o.r.height>100&&o.r.bottom>0&&o.r.top<innerHeight).sort((x,y)=>(y.r.width*y.r.height)-(x.r.width*x.r.height));if(!a.length)return 'NO_MEDIA';var t=a[0].e;document.querySelectorAll('body *').forEach(e=>{e.style.visibility='hidden';e.style.boxShadow='none'});var p=t;while(p&&p!==document.body){p.style.visibility='visible';p.style.background='transparent';p=p.parentElement}t.style.visibility='visible';t.style.position='fixed';t.style.left='0';t.style.top='0';t.style.width='100vw';t.style.height='100vh';t.style.maxWidth='100vw';t.style.maxHeight='100vh';t.style.objectFit='contain';t.style.zIndex='2147483647';return t.tagName;})()", null)
-                    scanningActive = true
-                    handler.removeCallbacks(autoScanTask)
-                    handler.postDelayed(autoScanTask, 700)
+                    scanningActive = false
+                    handler.removeCallbacks(autoTourTask)
                 }
             }
             webChromeClient = WebChromeClient()
@@ -212,8 +173,8 @@ class MainActivity : Activity() {
         autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(dp(92), dp(42)).apply { leftMargin = dp(4) })
         panel.addView(autoControls)
         val manualControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { navigateTour("back") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { navigateTour("next") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { navigateTour("back") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { navigateTour("next") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         panel.addView(manualControls)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -221,13 +182,14 @@ class MainActivity : Activity() {
         speedRow.addView(speedText)
         val seek = SeekBar(this).apply {
             max = 9
-            progress = 4
+            progress = (prefs.getInt("tour_speed", 5) - 1).coerceIn(0, 9)
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(65, 132, 242))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
                     speed = p + 1
                     speedText.text = "OTOMATİK TUR HIZI  " + speed
+                    if (user) prefs.edit().putInt("tour_speed", speed).apply()
                     if (scrolling) web.evaluateJavascript("window.__bhSetSpeed && window.__bhSetSpeed($speed)", null)
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
@@ -303,15 +265,40 @@ class MainActivity : Activity() {
         scanIntervalMs = prefs.getInt("scan_interval_ms", 700)
         lastObservedImageUrl = ""
         handler.removeCallbacks(autoTourTask)
-        handler.removeCallbacks(autoScanTask)
-        status.text = "Uygulamanın otomatik turu başladı • Site oynatma düğmeleri kullanılmıyor"
-        handler.post(autoTourTask)
+        handler.removeCallbacks(autoTourTask)
         scanningActive = true
-        handler.removeCallbacks(autoScanTask)
-        handler.postDelayed(autoScanTask, 350)
+        status.text = "Babel Scout etkin • Önizleme ve analiz aynı WebView karesinden alınır"
+        captureCurrentFrame()
     }
 
-    private fun navigateTour(direction: String) {
+    private fun captureCurrentFrame() {
+        if (!scanningActive || analysisBusy || !::web.isInitialized) return
+        if (web.width < 2 || web.height < 2) {
+            status.text = "WebView henüz görüntü üretmedi; biraz bekleniyor."
+            if (scrolling) handler.postDelayed(autoTourTask, 900L)
+            return
+        }
+        try {
+            // Capture the entire visible WebView without a guessed crop. This exact bitmap
+            // is both displayed in the Scout preview and passed to ML Kit.
+            val captured = Bitmap.createBitmap(web.width, web.height, Bitmap.Config.ARGB_8888)
+            web.draw(Canvas(captured))
+            val previewWidth = 640
+            val previewHeight = (previewWidth.toFloat() * captured.height / captured.width).toInt().coerceAtLeast(1)
+            val preview = Bitmap.createScaledBitmap(captured, previewWidth, previewHeight, true)
+            scanPreview.setImageBitmap(preview)
+            scanFrameLabel.text = "Ekrandaki mevcut kare yakalandı • aynı görüntü analiz ediliyor"
+            analysisBusy = true
+            worker.execute { analyzeCapturedFrame(captured) }
+        } catch (e: Throwable) {
+            analysisBusy = false
+            status.text = "Kare yakalama hatası: " + (e.message ?: e.javaClass.simpleName)
+            scanFrameLabel.text = "Görüntü yakalanamadı; otomatik tur güvenli biçimde bekletildi."
+            if (scrolling) handler.postDelayed(autoTourTask, 1200L)
+        }
+    }
+
+    private fun navigateTour(direction: String, afterNavigation: (() -> Unit)? = null) {
         val back = direction == "back"
         val script = """(function(){
             var back=$back;
@@ -333,13 +320,19 @@ class MainActivity : Activity() {
         })()"""
         web.evaluateJavascript(script) { result ->
             val outcome = result?.trim('"') ?: "NOT_FOUND"
-            status.text = if (outcome.contains("NOT_FOUND")) "Alt manuel ok düğmesi bulunamadı; geçiş yapılmadı." else "Manuel görsel geçişi tetiklendi."
+            if (outcome.contains("NOT_FOUND")) {
+                status.text = "Site üzerindeki gerçek önceki/sonraki kontrol bulunamadı; kare değiştirilmedi."
+            } else {
+                status.text = "Görsel değişti • aynı WebView karesi analiz için hazırlanıyor"
+                afterNavigation?.invoke()
+            }
         }
     }
 
     private fun stopScroll() {
         scrolling = false
         handler.removeCallbacks(autoTourTask)
+        scanningActive = false
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
         if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Otomatik geçiş durduruldu"
     }
@@ -530,7 +523,7 @@ class MainActivity : Activity() {
                 }
             }
             if (collected.isEmpty()) {
-                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Nesne tespiti yapıldı; anlamlı etiket bulunamadı." }
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Anlamlı etiket bulunamadı; bu kare kaydedilmedi." }
                 return
             }
             val labelText = collected.take(12).joinToString(", ")
@@ -560,6 +553,10 @@ class MainActivity : Activity() {
         } finally {
             if (!frame.isRecycled) frame.recycle()
             analysisBusy = false
+            if (scrolling && scanningActive) {
+                val speedDelay = (1500L - speed * 100L).coerceAtLeast(450L)
+                handler.postDelayed(autoTourTask, speedDelay + scanIntervalMs.toLong())
+            }
         }
     }
 
@@ -763,7 +760,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         stopScroll()
         scanningActive = false
-        handler.removeCallbacks(autoScanTask)
         scanId++
         if (::web.isInitialized) web.destroy()
         labeler.close()
