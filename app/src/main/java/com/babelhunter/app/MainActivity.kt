@@ -537,6 +537,10 @@ class MainActivity : Activity() {
             val visualHash = perceptualHash(frame)
             val category = inferCategory(labelText)
             val all = JSONArray(prefs.getString("gallery_items", "[]"))
+            if (isNearDuplicate(all, visualHash)) {
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Neredeyse aynı görsel; tekrar kaydedilmedi." }
+                return
+            }
             val similar = findSimilarCollection(all, visualHash, labelText)
             val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
             val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
@@ -593,6 +597,12 @@ class MainActivity : Activity() {
                 val visualHash = perceptualHash(bitmap)
                 val category = inferCategory(labelText)
                 val all = JSONArray(prefs.getString("gallery_items", "[]"))
+                if (isNearDuplicate(all, visualHash)) {
+                    seenUrls.add(imageUrl)
+                    runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Tekrar görsel; atlandı." }
+                    bitmap.recycle()
+                    return@execute
+                }
                 if (all.length() >= galleryLimit) { bitmap.recycle(); runOnUiThread { status.text = "Galeri sınırı doldu; ayarlardan artırabilirsin." }; return@execute }
                 val similar = findSimilarCollection(all, visualHash, labelText)
                 val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
