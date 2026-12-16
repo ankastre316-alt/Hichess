@@ -95,6 +95,7 @@ class MainActivity : Activity() {
                 val height = (full.height * 0.82f).toInt().coerceAtLeast(1)
                 val frame = Bitmap.createBitmap(full, left, top, width.coerceAtMost(full.width-left), height.coerceAtMost(full.height-top))
                 full.recycle()
+                analysisBusy = true
                 worker.execute {
                     try {
                         val fingerprint = frameFingerprint(frame)
@@ -104,12 +105,11 @@ class MainActivity : Activity() {
                         }
                         if (candidateFrameCount >= 2 && fingerprint != lastFrameFingerprint && !analysisBusy) {
                             lastFrameFingerprint = fingerprint
-                            analysisBusy = true
                             analyzeCapturedFrame(frame)
-                        } else frame.recycle()
-                    } catch (_: Exception) { if (!frame.isRecycled) frame.recycle() }
+                        } else { frame.recycle(); analysisBusy = false }
+                    } catch (_: Exception) { if (!frame.isRecycled) frame.recycle(); analysisBusy = false }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) { analysisBusy = false }
             if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(500L))
         }
     }
@@ -168,8 +168,9 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
-                    status.text = "Gallery of Babel turu yüklendi • Kontroller aranıyor"
+                    status.text = "Gallery of Babel yüklendi • Görsel alanı hazırlanıyor"
                     lastObservedImageUrl = ""
+                    view?.evaluateJavascript("(function(){document.documentElement.style.background='#05080f';document.body.style.background='#05080f';var ns=[...document.querySelectorAll('img,canvas,video')];var a=ns.map(e=>({e:e,r:e.getBoundingClientRect()})).filter(o=>o.r.width>120&&o.r.height>100&&o.r.bottom>0&&o.r.top<innerHeight).sort((x,y)=>(y.r.width*y.r.height)-(x.r.width*x.r.height));if(!a.length)return 'NO_MEDIA';var t=a[0].e;document.querySelectorAll('body *').forEach(e=>{e.style.visibility='hidden';e.style.boxShadow='none'});var p=t;while(p&&p!==document.body){p.style.visibility='visible';p.style.background='transparent';p=p.parentElement}t.style.visibility='visible';t.style.position='fixed';t.style.left='0';t.style.top='0';t.style.width='100vw';t.style.height='100vh';t.style.maxWidth='100vw';t.style.maxHeight='100vh';t.style.objectFit='contain';t.style.zIndex='2147483647';return t.tagName;})()", null)
                     scanningActive = true
                     handler.removeCallbacks(autoScanTask)
                     handler.postDelayed(autoScanTask, 700)
@@ -177,7 +178,7 @@ class MainActivity : Activity() {
             }
             webChromeClient = WebChromeClient()
         }
-        root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(web, LinearLayout.LayoutParams(-1, dp(300)))
 
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bg(Color.rgb(17, 27, 45), 17); setPadding(dp(11), dp(9), dp(11), dp(8)) }
         panel.addView(TextView(this).apply { text = "GÖRSEL AVCISI"; textSize = 11f; letterSpacing = .1f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(192, 209, 232)) })
@@ -249,16 +250,19 @@ class MainActivity : Activity() {
         panel.addView(scanSpeedRow)
         val liveScanRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(4)) }
         scanPreview = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(29, 43, 65)) }
-        liveScanRow.addView(scanPreview, LinearLayout.LayoutParams(dp(76), dp(58)))
+        liveScanRow.addView(scanPreview, LinearLayout.LayoutParams(-1, dp(190)))
         scanFrameLabel = TextView(this).apply { text = "Babel Scout beklemede • Tarama kareleri burada gösterilir"; textSize = 10f; setTextColor(Color.rgb(177, 194, 219)); setPadding(dp(9), 0, 0, 0) }
-        liveScanRow.addView(scanFrameLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        liveScanRow.addView(scanFrameLabel, LinearLayout.LayoutParams(-1, -2))
+        liveScanRow.orientation = LinearLayout.VERTICAL
+        panel.addView(TextView(this).apply { text = "BABEL SCOUT • CANLI GÖRÜNTÜ"; textSize = 10f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(74, 190, 180)); setPadding(0, dp(8), 0, dp(5)) })
         panel.addView(liveScanRow)
         resultScroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
         results = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         resultScroller.addView(results)
         panel.addView(resultScroller)
         root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        setContentView(root)
+        val pageScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = true; addView(root, ScrollView.LayoutParams(-1, ScrollView.LayoutParams.WRAP_CONTENT)) }
+        setContentView(pageScroll)
         address.setText(defaultStartUrl)
         web.loadUrl(defaultStartUrl)
 
