@@ -9,8 +9,8 @@ android {
         applicationId = "com.babelhunter.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.7"
+        versionCode = 11
+        versionName = "3.8"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,4 +22,5 @@ android {
 }
 dependencies {
     implementation("com.google.mlkit:image-labeling:17.0.9")
+    implementation("com.google.mlkit:object-detection:17.0.2")
 }
