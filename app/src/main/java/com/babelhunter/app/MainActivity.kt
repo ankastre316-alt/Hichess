@@ -80,7 +80,7 @@ class MainActivity : Activity() {
             navigateTour("next") {
                 handler.postDelayed({
                     if (scrolling && !analysisBusy) captureCurrentFrame()
-                }, 450L)
+                }, 700L)
             }
         }
     }
@@ -175,8 +175,14 @@ class MainActivity : Activity() {
         autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(dp(92), dp(42)).apply { leftMargin = dp(4) })
         panel.addView(autoControls)
         val manualControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { scanningActive = true; navigateTour("back") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { scanningActive = true; navigateTour("next") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) {
+            if (analysisBusy) status.text = "Babel Scout mevcut kareyi bitiriyor; geçiş bekletildi."
+            else { scanningActive = true; navigateTour("back") { handler.postDelayed({ captureCurrentFrame() }, 700L) } }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        manualControls.addView(button("SONRAKİ GÖRSEL →", false) {
+            if (analysisBusy) status.text = "Babel Scout mevcut kareyi bitiriyor; geçiş bekletildi."
+            else { scanningActive = true; navigateTour("next") { handler.postDelayed({ captureCurrentFrame() }, 700L) } }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         panel.addView(manualControls)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -505,7 +511,15 @@ class MainActivity : Activity() {
         }
         try {
             val input = InputImage.fromBitmap(frame, 0)
-            val fullLabels = Tasks.await(labeler.process(input), 5, TimeUnit.SECONDS)
+            val fullLabels = try {
+                Tasks.await(labeler.process(input), 12, TimeUnit.SECONDS)
+            } catch (labelError: Exception) {
+                runOnUiThread {
+                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text =
+                        "Kare $frameNo • Genel etiket modeli yanıt vermedi; nesne tespiti deneniyor."
+                }
+                emptyList<com.google.mlkit.vision.label.ImageLabel>()
+            }
             val detectedObjects = if (objectDetectionEnabled) try {
                 Tasks.await(objectDetector.process(input), 3, TimeUnit.SECONDS)
             } catch (_: Exception) { emptyList<com.google.mlkit.vision.objects.DetectedObject>() }
@@ -522,7 +536,9 @@ class MainActivity : Activity() {
                 if (right - left >= 24 && bottom - top >= 24) {
                     val crop = Bitmap.createBitmap(frame, left, top, right - left, bottom - top)
                     try {
-                        val cropLabels = Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0)), 3, TimeUnit.SECONDS)
+                        val cropLabels = try {
+                            Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0)), 5, TimeUnit.SECONDS)
+                        } catch (_: Exception) { emptyList<com.google.mlkit.vision.label.ImageLabel>() }
                         cropLabels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(4).forEach { collected.add(it.text) }
                     } finally { crop.recycle() }
                 }
@@ -561,7 +577,12 @@ class MainActivity : Activity() {
                 if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • $labelText • Kaydedildi."
             }
         } catch (e: Exception) {
-            runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz hatası: " + e.javaClass.simpleName }
+            val rootError = e.cause ?: e
+            runOnUiThread {
+                if (::scanFrameLabel.isInitialized) scanFrameLabel.text =
+                    "Kare $frameNo • Analiz hatası: " + rootError.javaClass.simpleName +
+                    (rootError.message?.let { " — " + it.take(120) } ?: "")
+            }
         } finally {
             if (!frame.isRecycled) frame.recycle()
             analysisBusy = false
