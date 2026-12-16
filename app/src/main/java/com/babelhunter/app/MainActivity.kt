@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Build
+import android.view.PixelCopy
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -79,7 +82,7 @@ class MainActivity : Activity() {
             if (!scrolling || analysisBusy) return
             navigateTour("next") {
                 handler.postDelayed({
-                    if (scrolling && !analysisBusy) captureCurrentFrame()
+                    if (scrolling && scanningActive && !analysisBusy) captureCurrentFrame()
                 }, 700L)
             }
         }
@@ -129,7 +132,7 @@ class MainActivity : Activity() {
 
         web = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -175,14 +178,8 @@ class MainActivity : Activity() {
         autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(dp(92), dp(42)).apply { leftMargin = dp(4) })
         panel.addView(autoControls)
         val manualControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) {
-            if (analysisBusy) status.text = "Babel Scout mevcut kareyi bitiriyor; geçiş bekletildi."
-            else { scanningActive = true; navigateTour("back") { handler.postDelayed({ captureCurrentFrame() }, 700L) } }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        manualControls.addView(button("SONRAKİ GÖRSEL →", false) {
-            if (analysisBusy) status.text = "Babel Scout mevcut kareyi bitiriyor; geçiş bekletildi."
-            else { scanningActive = true; navigateTour("next") { handler.postDelayed({ captureCurrentFrame() }, 700L) } }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { manualNavigate("back") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { manualNavigate("next") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         panel.addView(manualControls)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -271,40 +268,75 @@ class MainActivity : Activity() {
         scrolling = true
         galleryLimit = prefs.getInt("gallery_limit", 100)
         scanIntervalMs = prefs.getInt("scan_interval_ms", 700)
-        lastObservedImageUrl = ""
         handler.removeCallbacks(autoTourTask)
         speed = prefs.getInt("tour_speed", 5)
         objectDetectionEnabled = prefs.getBoolean("object_detection_enabled", true)
         autoSaveEnabled = prefs.getBoolean("auto_save_enabled", true)
         scanningActive = true
-        status.text = "Babel Scout etkin • Önizleme ve analiz aynı WebView karesinden alınır"
+        status.text = "Babel Scout etkin • Görünen ekran karesi yakalanıyor"
         captureCurrentFrame()
+    }
+
+    private fun manualNavigate(direction: String) {
+        scrolling = false
+        handler.removeCallbacks(autoTourTask)
+        scanningActive = true
+        if (analysisBusy) {
+            status.text = "Mevcut kare analizi bitiyor; tekrar dokun."
+            return
+        }
+        navigateTour(direction) {
+            handler.postDelayed({ if (scanningActive && !analysisBusy) captureCurrentFrame() }, 900L)
+        }
     }
 
     private fun captureCurrentFrame() {
         if (!scanningActive || analysisBusy || !::web.isInitialized) return
         if (web.width < 2 || web.height < 2) {
-            status.text = "WebView henüz görüntü üretmedi; biraz bekleniyor."
-            if (scrolling) handler.postDelayed(autoTourTask, 900L)
+            status.text = "WebView henüz görüntü üretmedi; bekleniyor."
+            if (scrolling) handler.postDelayed(autoTourTask, 1000L)
             return
         }
+        val capturedUrl = web.url ?: "webview-capture"
+        val w = web.width
+        val h = web.height
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        analysisBusy = true
+        val deliver: (Bitmap) -> Unit = { frame ->
+            if (!scanningActive) {
+                analysisBusy = false
+                if (!frame.isRecycled) frame.recycle()
+            } else {
+                val previewWidth = 640
+                val previewHeight = (previewWidth.toFloat() * frame.height / frame.width).toInt().coerceAtLeast(1)
+                scanPreview.setImageBitmap(Bitmap.createScaledBitmap(frame, previewWidth, previewHeight, true))
+                scanFrameLabel.text = "Ekrandaki WebView karesi yakalandı • analiz ediliyor"
+                worker.execute { analyzeCapturedFrame(frame, capturedUrl) }
+            }
+        }
         try {
-            // Capture the entire visible WebView without a guessed crop. This exact bitmap
-            // is both displayed in the Scout preview and passed to ML Kit.
-            val captured = Bitmap.createBitmap(web.width, web.height, Bitmap.Config.ARGB_8888)
-            web.draw(Canvas(captured))
-            val previewWidth = 640
-            val previewHeight = (previewWidth.toFloat() * captured.height / captured.width).toInt().coerceAtLeast(1)
-            val preview = Bitmap.createScaledBitmap(captured, previewWidth, previewHeight, true)
-            scanPreview.setImageBitmap(preview)
-            scanFrameLabel.text = "Ekrandaki mevcut kare yakalandı • aynı görüntü analiz ediliyor"
-            analysisBusy = true
-            worker.execute { analyzeCapturedFrame(captured) }
-        } catch (e: Throwable) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val location = IntArray(2)
+                web.getLocationInWindow(location)
+                val rect = Rect(location[0], location[1], location[0] + w, location[1] + h)
+                PixelCopy.request(window, rect, bitmap, { result ->
+                    if (result == PixelCopy.SUCCESS) deliver(bitmap)
+                    else {
+                        bitmap.recycle()
+                        analysisBusy = false
+                        status.text = "Ekran yakalama başarısız (PixelCopy $result); geçiş durduruldu."
+                        scanFrameLabel.text = "Gerçek ekran karesi alınamadı; otomatik tur bekletildi."
+                    }
+                }, handler)
+            } else {
+                web.draw(Canvas(bitmap))
+                deliver(bitmap)
+            }
+        } catch (e: Exception) {
+            if (!bitmap.isRecycled) bitmap.recycle()
             analysisBusy = false
-            status.text = "Kare yakalama hatası: " + (e.message ?: e.javaClass.simpleName)
-            scanFrameLabel.text = "Görüntü yakalanamadı; otomatik tur güvenli biçimde bekletildi."
-            if (scrolling) handler.postDelayed(autoTourTask, 1200L)
+            status.text = "Ekran yakalama hatası: " + (e.message ?: e.javaClass.simpleName)
+            scanFrameLabel.text = "Kare alınamadı; otomatik tur bekletildi."
         }
     }
 
@@ -500,7 +532,7 @@ class MainActivity : Activity() {
         return buildString(gray.size) { gray.forEach { append(if (it >= avg) '1' else '0') } }
     }
 
-    private fun analyzeCapturedFrame(frame: Bitmap) {
+    private fun analyzeCapturedFrame(frame: Bitmap, capturedUrl: String) {
         val frameNo = ++scanFrameCount
         runOnUiThread {
             if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Görsel analiz ediliyor…"
@@ -567,7 +599,7 @@ class MainActivity : Activity() {
             val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
             FileOutputStream(file).use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             all.put(JSONObject().apply {
-                put("file", file.name); put("url", web.url ?: "webview-capture"); put("labels", labelText)
+                put("file", file.name); put("url", capturedUrl); put("labels", labelText)
                 put("category", category); put("savedAt", System.currentTimeMillis())
                 put("phash", visualHash); put("groupId", groupId); put("similarity", similar?.score ?: 0)
             })
@@ -587,7 +619,7 @@ class MainActivity : Activity() {
             if (!frame.isRecycled) frame.recycle()
             analysisBusy = false
             if (scrolling && scanningActive) {
-                val speedDelay = (1500L - speed * 100L).coerceAtLeast(450L)
+                val speedDelay = (2200L - speed * 160L).coerceAtLeast(650L)
                 handler.postDelayed(autoTourTask, speedDelay + scanIntervalMs.toLong())
             }
         }
