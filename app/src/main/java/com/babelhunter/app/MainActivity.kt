@@ -318,6 +318,65 @@ class MainActivity : Activity() {
         }
     }
 
+    // 32x32 gri örnekten 8x8 düşük frekans DCT imzası üretir.
+    private fun perceptualHash(source: Bitmap): String {
+        val sample = Bitmap.createScaledBitmap(source, 32, 32, true)
+        val pixels = IntArray(32 * 32)
+        sample.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+        sample.recycle()
+        val gray = Array(32) { y -> DoubleArray(32) { x ->
+            val c = pixels[y * 32 + x]
+            0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)
+        } }
+        val coeff = DoubleArray(64)
+        var k = 0
+        for (v in 0 until 8) for (u in 0 until 8) {
+            var sum = 0.0
+            for (y in 0 until 32) for (x in 0 until 32) {
+                sum += gray[y][x] * kotlin.math.cos((2 * x + 1) * u * Math.PI / 64.0) *
+                    kotlin.math.cos((2 * y + 1) * v * Math.PI / 64.0)
+            }
+            coeff[k++] = sum
+        }
+        val sorted = coeff.drop(1).sorted()
+        val median = sorted[sorted.size / 2]
+        return buildString(64) { coeff.forEach { append(if (it >= median) '1' else '0') } }
+    }
+
+    private fun hashDistance(a: String, b: String): Int {
+        if (a.length != 64 || b.length != 64) return 64
+        var distance = 0
+        for (i in 0 until 64) if (a[i] != b[i]) distance++
+        return distance
+    }
+
+    private fun labelOverlap(a: String, b: String): Double {
+        val left = a.split(",").map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() }.toSet()
+        val right = b.split(",").map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() }.toSet()
+        if (left.isEmpty() || right.isEmpty()) return 0.0
+        return left.intersect(right).size.toDouble() / left.union(right).size.toDouble()
+    }
+
+    private data class SimilarityMatch(val groupId: String, val score: Int)
+
+    private fun findSimilarCollection(all: JSONArray, hash: String, labels: String): SimilarityMatch? {
+        var best: SimilarityMatch? = null
+        for (i in 0 until all.length()) {
+            val old = all.optJSONObject(i) ?: continue
+            val oldHash = old.optString("phash")
+            if (oldHash.length != 64) continue
+            val distance = hashDistance(hash, oldHash)
+            val overlap = labelOverlap(labels, old.optString("labels"))
+            if (distance <= 10 || (distance <= 16 && overlap >= 0.20)) {
+                val score = (100 - distance * 5 + (overlap * 20).toInt()).coerceIn(0, 100)
+                if (best == null || score > best.score) {
+                    best = SimilarityMatch(old.optString("groupId").ifBlank { "koleksiyon_" + old.optLong("savedAt") }, score)
+                }
+            }
+        }
+        return best
+    }
+
     private fun analyzeAndMaybeSave(imageUrl: String) {
         if (analysisBusy || seenUrls.contains(imageUrl) || !scanningUrls.add(imageUrl)) return
         analysisBusy = true
@@ -349,6 +408,7 @@ class MainActivity : Activity() {
                     return@execute
                 }
                 val labelText = strong.joinToString(", ") { it.text }
+                val visualHash = perceptualHash(bitmap)
                 val lower = labelText.lowercase(Locale.ROOT)
                 val category = when {
                     listOf("person","people","human","face","crowd","man","woman","child").any { lower.contains(it) } -> "İnsan"
@@ -361,12 +421,24 @@ class MainActivity : Activity() {
                 }
                 val all = JSONArray(prefs.getString("gallery_items", "[]"))
                 if (all.length() >= galleryLimit) { bitmap.recycle(); runOnUiThread { status.text = "Galeri sınırı doldu; ayarlardan artırabilirsin." }; return@execute }
+                val similar = findSimilarCollection(all, visualHash, labelText)
+                val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
                 val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
                 FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 86, it) }
                 bitmap.recycle()
-                all.put(JSONObject().apply { put("file", file.name); put("url", imageUrl); put("labels", labelText); put("category", category); put("savedAt", System.currentTimeMillis()) })
+                all.put(JSONObject().apply {
+                    put("file", file.name); put("url", imageUrl); put("labels", labelText)
+                    put("category", category); put("savedAt", System.currentTimeMillis())
+                    put("phash", visualHash); put("groupId", groupId)
+                    put("similarity", similar?.score ?: 0)
+                })
                 prefs.edit().putString("gallery_items", all.toString()).apply()
-                runOnUiThread { status.text = "Bulundu: " + category + " • " + labelText + " • Galeri: " + all.length() + "/" + galleryLimit; if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Bulundu: $category — kaydedildi. Sonraki kare bekleniyor." }
+                runOnUiThread {
+                    status.text = "Bulundu: " + category + " • " + labelText + " • Galeri: " + all.length() + "/" + galleryLimit
+                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text =
+                        if (similar != null) "Kare $frameNo • Benzer görsel bulundu (%${similar.score}); koleksiyona eklendi."
+                        else "Kare $frameNo • Yeni görsel bulundu; yeni koleksiyon oluşturuldu."
+                }
             } catch (_: Exception) {
                 seenUrls.add(imageUrl)
                 runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz tamamlanamadı; sonraki görsele geçiliyor." }
