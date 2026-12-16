@@ -17,6 +17,8 @@ import android.webkit.WebViewClient
 import android.widget.*
 import android.text.InputType
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.objects.ObjectDetection
+import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.android.gms.tasks.Tasks
@@ -51,6 +53,15 @@ class MainActivity : Activity() {
     private var candidateFrameCount = 0
     private var scanningActive = false
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
+    private val objectDetector by lazy {
+        ObjectDetection.getClient(
+            ObjectDetectorOptions.Builder()
+                .setDetectorMode(ObjectDetectorOptions.SINGLE_IMAGE_MODE)
+                .enableMultipleObjects()
+                .enableClassification()
+                .build()
+        )
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var scrolling = false
@@ -451,13 +462,30 @@ class MainActivity : Activity() {
             if (::scanPreview.isInitialized) scanPreview.setImageBitmap(Bitmap.createScaledBitmap(frame, 240, 180, true))
         }
         try {
-            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(frame, 0)), 20, TimeUnit.SECONDS)
-            val strong = labels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(8)
-            if (strong.isEmpty()) {
-                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Tanınabilir nesne bulunamadı." }
+            val detectedObjects = Tasks.await(objectDetector.process(InputImage.fromBitmap(frame, 0)), 20, TimeUnit.SECONDS)
+            val fullLabels = Tasks.await(labeler.process(InputImage.fromBitmap(frame, 0)), 20, TimeUnit.SECONDS)
+            val collected = linkedSetOf<String>()
+            fullLabels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(8).forEach { collected.add(it.text) }
+            detectedObjects.take(8).forEach { obj ->
+                obj.labels.filter { it.confidence >= 0.35f }.forEach { collected.add(it.text) }
+                val box = obj.boundingBox
+                val left = box.left.coerceIn(0, frame.width - 1)
+                val top = box.top.coerceIn(0, frame.height - 1)
+                val right = box.right.coerceIn(left + 1, frame.width)
+                val bottom = box.bottom.coerceIn(top + 1, frame.height)
+                if (right - left >= 24 && bottom - top >= 24) {
+                    val crop = Bitmap.createBitmap(frame, left, top, right - left, bottom - top)
+                    try {
+                        val cropLabels = Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0)), 10, TimeUnit.SECONDS)
+                        cropLabels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(4).forEach { collected.add(it.text) }
+                    } finally { crop.recycle() }
+                }
+            }
+            if (collected.isEmpty()) {
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Nesne tespiti yapıldı; anlamlı etiket bulunamadı." }
                 return
             }
-            val labelText = strong.joinToString(", ") { it.text }
+            val labelText = collected.take(12).joinToString(", ")
             val visualHash = perceptualHash(frame)
             val lower = labelText.lowercase(Locale.ROOT)
             val category = when {
@@ -698,6 +726,7 @@ class MainActivity : Activity() {
         scanId++
         if (::web.isInitialized) web.destroy()
         labeler.close()
+        objectDetector.close()
         worker.shutdownNow()
         super.onDestroy()
     }
