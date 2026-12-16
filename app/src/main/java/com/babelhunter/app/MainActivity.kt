@@ -201,6 +201,7 @@ class MainActivity : Activity() {
                 val urls = (0 until arr.length()).map { arr.getString(it) }.distinct()
                 if (urls.isEmpty()) { finishEmpty(id); return@evaluateJavascript }
                 status.text = urls.size.toString() + " görsel bulundu; cihazda analiz ediliyor…"
+                val requestedTerm = searchTerm.text.toString().trim().lowercase(Locale.ROOT)
                 worker.execute {
                     val matches = mutableListOf<Match>()
                     var done = 0
@@ -291,7 +292,7 @@ class MainActivity : Activity() {
         stopScroll()
         scanId++
         if (::web.isInitialized) web.destroy()
-        if (labeler.isInitialized()) labeler.close()
+        labeler.close()
         worker.shutdownNow()
         super.onDestroy()
     }
