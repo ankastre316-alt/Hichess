@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private var analysisBusy = false
     private var pendingScanUrl: String? = null
     private var lastObservedImageUrl = ""
+    private var scanningActive = false
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -65,7 +66,7 @@ class MainActivity : Activity() {
     }
     private val autoScanTask = object : Runnable {
         override fun run() {
-            if (!scrolling) return
+            if (!scanningActive) return
             web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw ->
                 val u = try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_: Exception) { "" }
                 if (u.startsWith("http") && u != lastObservedImageUrl) {
@@ -73,7 +74,7 @@ class MainActivity : Activity() {
                     if (analysisBusy) pendingScanUrl = u else analyzeAndMaybeSave(u)
                 }
             }
-            handler.postDelayed(this, scanIntervalMs.toLong())
+            if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong())
         }
     }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
@@ -133,6 +134,9 @@ class MainActivity : Activity() {
                     if (!url.isNullOrBlank()) address.setText(url)
                     status.text = "Gallery of Babel turu yüklendi • Kontroller aranıyor"
                     lastObservedImageUrl = ""
+                    scanningActive = true
+                    handler.removeCallbacks(autoScanTask)
+                    handler.postDelayed(autoScanTask, 700)
                 }
             }
             webChromeClient = WebChromeClient()
@@ -254,13 +258,15 @@ class MainActivity : Activity() {
         handler.removeCallbacks(autoScanTask)
         status.text = "Uygulamanın otomatik turu başladı • Site oynatma düğmeleri kullanılmıyor"
         handler.post(autoTourTask)
+        scanningActive = true
+        handler.removeCallbacks(autoScanTask)
         handler.postDelayed(autoScanTask, 350)
     }
 
     private fun navigateTour(direction: String) {
         val key = if (direction == "back") "ArrowLeft" else "ArrowRight"
         val code = if (direction == "back") 37 else 39
-        val script = """(function(){var k="$key",c=$code;var targets=[window,document];targets.forEach(function(t){try{t.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));t.dispatchEvent(new KeyboardEvent('keyup',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));}catch(e){}});return "sent "+k;})()"""
+        val script = """(function(){var k="$key",c=$code;var targets=[document];targets.forEach(function(t){try{t.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));t.dispatchEvent(new KeyboardEvent('keyup',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));}catch(e){}});return "sent "+k;})()"""
         web.evaluateJavascript(script) { result ->
             if (scrolling) status.text = if (direction == "back") "Önceki görsele geçiş komutu gönderildi" else "Sonraki görsele geçiş komutu gönderildi"
         }
@@ -268,7 +274,6 @@ class MainActivity : Activity() {
 
     private fun stopScroll() {
         scrolling = false
-        handler.removeCallbacks(autoScanTask)
         handler.removeCallbacks(autoTourTask)
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
         if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Otomatik geçiş durduruldu"
@@ -590,6 +595,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopScroll()
+        scanningActive = false
+        handler.removeCallbacks(autoScanTask)
         scanId++
         if (::web.isInitialized) web.destroy()
         labeler.close()
