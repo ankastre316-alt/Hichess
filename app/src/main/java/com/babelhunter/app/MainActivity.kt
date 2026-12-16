@@ -20,6 +20,10 @@ import android.webkit.WebViewClient
 import android.widget.*
 import android.text.InputType
 import com.google.mlkit.vision.common.InputImage
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.vision.imageembedder.ImageEmbedder
+import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import com.google.mlkit.vision.label.ImageLabeling
@@ -66,6 +70,9 @@ class MainActivity : Activity() {
         )
     }
     private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var imageEmbedder: ImageEmbedder? = null
+    @Volatile private var semanticMatchingEnabled = true
+    @Volatile private var similarityThreshold = 0.78f
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var scrolling = false
     private var speed = 5
@@ -271,6 +278,8 @@ class MainActivity : Activity() {
         handler.removeCallbacks(autoTourTask)
         speed = prefs.getInt("tour_speed", 5)
         objectDetectionEnabled = prefs.getBoolean("object_detection_enabled", true)
+        semanticMatchingEnabled = prefs.getBoolean("semantic_matching_enabled", true)
+        similarityThreshold = prefs.getFloat("similarity_threshold", 0.78f)
         autoSaveEnabled = prefs.getBoolean("auto_save_enabled", false)
         scanningActive = true
         status.text = "Babel Scout etkin • Görünen ekran karesi yakalanıyor"
@@ -532,6 +541,47 @@ class MainActivity : Activity() {
         return buildString(gray.size) { gray.forEach { append(if (it >= avg) '1' else '0') } }
     }
 
+
+    // MobileNetV3 embedding: learned visual features rather than labels or pixel hashes.
+    private fun getSemanticEmbedding(bitmap: Bitmap): FloatArray? {
+        if (!semanticMatchingEnabled) return null
+        val model = imageEmbedder ?: synchronized(this) {
+            imageEmbedder ?: ImageEmbedder.createFromOptions(
+                this,
+                ImageEmbedder.ImageEmbedderOptions.builder()
+                    .setBaseOptions(BaseOptions.builder().setModelAssetPath("mobilenet_v3_small.tflite").build())
+                    .setRunningMode(RunningMode.IMAGE)
+                    .setL2Normalize(true)
+                    .build()
+            ).also { imageEmbedder = it }
+        }
+        return model.embed(BitmapImageBuilder(bitmap).build()).embeddingResult().embeddings().first().floatEmbedding()
+    }
+
+    private fun cosineSimilarity(a: FloatArray, b: FloatArray): Float {
+        if (a.isEmpty() || a.size != b.size) return -1f
+        var dot = 0.0
+        var na = 0.0
+        var nb = 0.0
+        for (i in a.indices) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+        return if (na <= 0.0 || nb <= 0.0) -1f else (dot / (kotlin.math.sqrt(na) * kotlin.math.sqrt(nb))).toFloat()
+    }
+
+    private fun findSemanticCollection(all: JSONArray, embedding: FloatArray): SimilarityMatch? {
+        var best: SimilarityMatch? = null
+        for (i in 0 until all.length()) {
+            val old = all.optJSONObject(i) ?: continue
+            val vectorJson = old.optJSONArray("embedding") ?: continue
+            if (vectorJson.length() != embedding.size) continue
+            val vector = FloatArray(vectorJson.length()) { n -> vectorJson.optDouble(n).toFloat() }
+            val score = cosineSimilarity(embedding, vector)
+            if (score >= similarityThreshold && (best == null || score > best.score / 100f)) {
+                best = SimilarityMatch(old.optString("groupId"), (score * 100).toInt())
+            }
+        }
+        return best
+    }
+
     private fun analyzeCapturedFrame(frame: Bitmap, capturedUrl: String) {
         val frameNo = ++scanFrameCount
         runOnUiThread {
@@ -542,6 +592,7 @@ class MainActivity : Activity() {
             }
         }
         try {
+            val semanticEmbedding = try { getSemanticEmbedding(frame) } catch (_: Exception) { null }
             val input = InputImage.fromBitmap(frame, 0)
             val fullLabels = try {
                 Tasks.await(labeler.process(input), 12, TimeUnit.SECONDS)
@@ -605,7 +656,7 @@ class MainActivity : Activity() {
                 runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Neredeyse aynı görsel; tekrar kaydedilmedi." }
                 return
             }
-            val similar = findSimilarCollection(all, visualHash, labelText)
+            val similar = (semanticEmbedding?.let { findSemanticCollection(all, it) }) ?: findSimilarCollection(all, visualHash, labelText)
             val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
             val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
             FileOutputStream(file).use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -613,6 +664,7 @@ class MainActivity : Activity() {
                 put("file", file.name); put("url", capturedUrl); put("labels", labelText)
                 put("category", category); put("savedAt", System.currentTimeMillis())
                 put("phash", visualHash); put("groupId", groupId); put("similarity", similar?.score ?: 0)
+                if (semanticEmbedding != null) put("embedding", JSONArray().apply { semanticEmbedding.forEach { put(it.toDouble()) } })
             })
             prefs.edit().putString("gallery_items", all.toString()).apply()
             runOnUiThread {
@@ -740,15 +792,46 @@ class MainActivity : Activity() {
         capacity.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
         capacity.setSelection(selected)
         content.addView(capacity)
-        AlertDialog.Builder(this).setTitle("Babel Scout • Yapay zekâ ayarları").setView(content)
+        val semanticSwitch = Switch(this).apply {
+            text = "MobileNetV3 derin görsel benzerliği"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("semantic_matching_enabled", true)
+        }
+        content.addView(semanticSwitch)
+        content.addView(TextView(this).apply {
+            text = "Cihazda çalışan görsel embedding modeli; benzer kareleri öğrenilmiş görsel özellikleriyle eşleştirir."
+            textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 0, 0, dp(8))
+        })
+        val thresholdLabel = TextView(this).apply {
+            text = "Benzerlik eşiği  " + String.format(Locale.US, "%.2f", prefs.getFloat("similarity_threshold", 0.78f))
+            textSize = 12f; setTextColor(Color.rgb(170, 195, 225)); setPadding(0, dp(8), 0, dp(4))
+        }
+        content.addView(thresholdLabel)
+        val thresholdSeek = SeekBar(this).apply {
+            max = 40
+            progress = ((prefs.getFloat("similarity_threshold", 0.78f) - 0.55f) * 100).toInt().coerceIn(0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                    thresholdLabel.text = "Benzerlik eşiği  " + String.format(Locale.US, "%.2f", 0.55f + value * 0.01f)
+                }
+                override fun onStartTrackingTouch(seek: SeekBar?) {}
+                override fun onStopTrackingTouch(seek: SeekBar?) {}
+            })
+        }
+        content.addView(thresholdSeek)
+        AlertDialog.Builder(this).setTitle("Babel Scout • yapay zekâ ayarları").setView(content)
             .setPositiveButton("Kaydet") { _, _ ->
                 objectDetectionEnabled = objectSwitch.isChecked
                 autoSaveEnabled = saveSwitch.isChecked
                 galleryLimit = values[capacity.selectedItemPosition]
+                semanticMatchingEnabled = semanticSwitch.isChecked
+                similarityThreshold = 0.55f + thresholdSeek.progress * 0.01f
                 prefs.edit()
                     .putBoolean("object_detection_enabled", objectDetectionEnabled)
                     .putBoolean("auto_save_enabled", autoSaveEnabled)
                     .putInt("gallery_limit", galleryLimit)
+                    .putBoolean("semantic_matching_enabled", semanticMatchingEnabled)
+                    .putFloat("similarity_threshold", similarityThreshold)
                     .apply()
                 status.text = "Babel Scout ayarları kaydedildi."
             }.setNegativeButton("İptal", null).show()
@@ -877,6 +960,8 @@ class MainActivity : Activity() {
         labeler.close()
         objectDetector.close()
         worker.shutdownNow()
+        try { imageEmbedder?.close() } catch (_: Exception) {}
+        imageEmbedder = null
         super.onDestroy()
     }
 }
