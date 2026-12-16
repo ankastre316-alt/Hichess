@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var scanFrameLabel: TextView
     private var scanFrameCount = 0
     private var analysisBusy = false
+    private var pendingScanUrl: String? = null
+    private var lastObservedImageUrl = ""
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -54,7 +56,26 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("babel_hunter", MODE_PRIVATE) }
     private var galleryLimit = 100
     private val seenUrls = mutableSetOf<String>()
-    private val autoScanTask = object : Runnable { override fun run() { if (scrolling) { web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw -> val u=try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_:Exception) { "" }; if(u.startsWith("http")) analyzeAndMaybeSave(u) }; handler.postDelayed(this, scanIntervalMs.toLong()) } } }
+    private val autoTourTask = object : Runnable {
+        override fun run() {
+            if (!scrolling) return
+            navigateTour("next")
+            handler.postDelayed(this, (9500L - (speed - 1) * 850L).coerceAtLeast(1800L))
+        }
+    }
+    private val autoScanTask = object : Runnable {
+        override fun run() {
+            if (!scrolling) return
+            web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw ->
+                val u = try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_: Exception) { "" }
+                if (u.startsWith("http") && u != lastObservedImageUrl) {
+                    lastObservedImageUrl = u
+                    if (analysisBusy) pendingScanUrl = u else analyzeAndMaybeSave(u)
+                }
+            }
+            handler.postDelayed(this, scanIntervalMs.toLong())
+        }
+    }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,7 +132,7 @@ class MainActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
                     status.text = "Gallery of Babel turu yüklendi • Kontroller aranıyor"
-                    if (!scrolling) postDelayed({ startScroll() }, 1800)
+                    lastObservedImageUrl = ""
                 }
             }
             webChromeClient = WebChromeClient()
@@ -138,13 +159,12 @@ class MainActivity : Activity() {
         panel.addView(searchRow)
 
         val autoControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        autoControls.addView(button("▶ OTOMATİK", true) { startScroll() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        autoControls.addView(button("▶ KENDİ OTOMATİĞİMİZİ BAŞLAT", true) { startScroll() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(dp(92), dp(42)).apply { leftMargin = dp(4) })
         panel.addView(autoControls)
         val manualControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        manualControls.addView(button("◀ Önceki", false) { navigateTour("back") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        manualControls.addView(button("Rastgele", false) { navigateTour("random") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        manualControls.addView(button("Sonraki ▶", false) { navigateTour("next") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { navigateTour("back") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { navigateTour("next") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         panel.addView(manualControls)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -229,37 +249,27 @@ class MainActivity : Activity() {
         scrolling = true
         galleryLimit = prefs.getInt("gallery_limit", 100)
         scanIntervalMs = prefs.getInt("scan_interval_ms", 700)
+        lastObservedImageUrl = ""
+        handler.removeCallbacks(autoTourTask)
         handler.removeCallbacks(autoScanTask)
-        handler.post(autoScanTask)
-        status.text = "Tur kontrolleri aranıyor…"
-        val script = """
-            (function(){
-              if(window.__bhTimer) clearInterval(window.__bhTimer);
-              window.__bhSpeed=${speed}; window.__bhStarted=false;
-              window.__bhFind=function(pattern){var nodes=Array.from(document.querySelectorAll("button,[role=button],a,[title],[aria-label]"));return nodes.find(function(el){var t=[el.innerText,el.textContent,el.getAttribute("aria-label"),el.getAttribute("title")].filter(Boolean).join(" ").replace(/\\s+/g," ").trim();return pattern.test(t)&&el.getClientRects().length>0;});};
-              window.__bhClick=function(el){if(!el)return false;try{el.click();return true;}catch(e){return false;}};
-              window.__bhStep=function(){
-                var play=window.__bhFind(/play\\s*tour\\s*forward|tour\\s*forward|play\\s*forward/i);
-                var pause=window.__bhFind(/pause\\s*tour|pause\\s*forward/i);
-                if(!window.__bhStarted&&play){window.__bhStarted=window.__bhClick(play);return;}
-                if(window.__bhStarted&&pause)return;
-                var next=window.__bhFind(/^(next|forward|right|next exhibit|ileri|sonraki)($|\\s)/i)||window.__bhFind(/arrow.?right|chevron.?right/i);
-                if(next){window.__bhClick(next);return;}
-                try{document.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",code:"ArrowRight",keyCode:39,which:39,bubbles:true}));document.dispatchEvent(new KeyboardEvent("keyup",{key:"ArrowRight",code:"ArrowRight",keyCode:39,which:39,bubbles:true}));}catch(e){}
-              };
-              window.__bhTimer=setInterval(window.__bhStep,Math.max(900,Math.round(1500/Math.max(1,window.__bhSpeed/3))));window.__bhStep();return "tour automation active";
-            })();
-        """.trimIndent()
-        web.evaluateJavascript(script) { result -> status.text = if (result?.contains("active") == true) "Otomatik tur başladı • İleri gezinme aktif" else "Tur kontrolleri yükleniyor…" }
+        status.text = "Uygulamanın otomatik turu başladı • Site oynatma düğmeleri kullanılmıyor"
+        handler.post(autoTourTask)
+        handler.postDelayed(autoScanTask, 350)
     }
+
     private fun navigateTour(direction: String) {
-        val script = """(function(){var d="$direction";var labels=d==="back"?/previous|back|left|geri|önceki/i:d==="random"?/random|lucky|rastgele/i:/next|forward|right|ileri|sonraki/i;var es=[...document.querySelectorAll("button,[role=button],a,[title],[aria-label]")];var e=es.find(x=>x.getClientRects().length&&labels.test([x.innerText,x.getAttribute("aria-label"),x.title].filter(Boolean).join(" ")));if(e){e.click();return "clicked"}var key=d==="back"?"ArrowLeft":"ArrowRight";document.dispatchEvent(new KeyboardEvent("keydown",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));document.dispatchEvent(new KeyboardEvent("keyup",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));return "key";})()"""
-        web.evaluateJavascript(script, null)
+        val key = if (direction == "back") "ArrowLeft" else "ArrowRight"
+        val code = if (direction == "back") 37 else 39
+        val script = """(function(){var k="$key",c=$code;var targets=[window,document];targets.forEach(function(t){try{t.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));t.dispatchEvent(new KeyboardEvent('keyup',{key:k,code:k,keyCode:c,which:c,bubbles:true,cancelable:true}));}catch(e){}});return "sent "+k;})()"""
+        web.evaluateJavascript(script) { result ->
+            if (scrolling) status.text = if (direction == "back") "Önceki görsele geçiş komutu gönderildi" else "Sonraki görsele geçiş komutu gönderildi"
+        }
     }
 
     private fun stopScroll() {
         scrolling = false
         handler.removeCallbacks(autoScanTask)
+        handler.removeCallbacks(autoTourTask)
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
         if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Otomatik geçiş durduruldu"
     }
@@ -446,6 +456,9 @@ class MainActivity : Activity() {
             } finally {
                 scanningUrls.remove(imageUrl)
                 analysisBusy = false
+                val pending = pendingScanUrl
+                pendingScanUrl = null
+                if (scrolling && !pending.isNullOrBlank() && pending != imageUrl) handler.post { analyzeAndMaybeSave(pending) }
             }
         }
     }
