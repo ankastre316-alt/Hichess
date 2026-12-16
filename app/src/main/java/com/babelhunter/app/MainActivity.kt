@@ -44,11 +44,13 @@ class MainActivity : Activity() {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var scrolling = false
     private var speed = 3
+    private var scanIntervalMs = 700
     private var scanId = 0
+    private val scanningUrls = mutableSetOf<String>()
     private val prefs by lazy { getSharedPreferences("babel_hunter", MODE_PRIVATE) }
     private var galleryLimit = 100
     private val seenUrls = mutableSetOf<String>()
-    private val autoScanTask = object : Runnable { override fun run() { if (scrolling) { web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw -> val u=try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_:Exception) { "" }; if(u.startsWith("http")) analyzeAndMaybeSave(u) }; handler.postDelayed(this, 500) } } }
+    private val autoScanTask = object : Runnable { override fun run() { if (scrolling) { web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw -> val u=try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_:Exception) { "" }; if(u.startsWith("http")) analyzeAndMaybeSave(u) }; handler.postDelayed(this, scanIntervalMs) } } }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,14 +132,18 @@ class MainActivity : Activity() {
         searchRow.addView(scanButton, LinearLayout.LayoutParams(dp(78), dp(42)).apply { leftMargin = dp(7) })
         panel.addView(searchRow)
 
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        controls.addView(button("▶ Başlat", false) { startScroll() }, LinearLayout.LayoutParams(0, dp(39), 1f).apply { rightMargin = dp(4) })
-        controls.addView(button("Ⅱ Durdur", false) { stopScroll() }, LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        controls.addView(button("↶ Geri", false) { if (web.canGoBack()) web.goBack() else web.evaluateJavascript("window.scrollTo(0,0)", null) }, LinearLayout.LayoutParams(0, dp(39), 1f).apply { leftMargin = dp(4) })
-        panel.addView(controls)
+        val autoControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        autoControls.addView(button("▶ OTOMATİK", true) { startScroll() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        panel.addView(autoControls)
+        val manualControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        manualControls.addView(button("◀ Önceki", false) { navigateTour("back") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        manualControls.addView(button("Rastgele", false) { navigateTour("random") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        manualControls.addView(button("Sonraki ▶", false) { navigateTour("next") }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        panel.addView(manualControls)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val speedText = TextView(this).apply { text = "HIZ  " + speed; textSize = 9f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(150, 170, 198)) }
+        val speedText = TextView(this).apply { text = "OTOMATİK TUR HIZI  " + speed; textSize = 9f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(150, 170, 198)) }
         speedRow.addView(speedText)
         val seek = SeekBar(this).apply {
             max = 9
@@ -147,7 +153,7 @@ class MainActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
                     speed = p + 1
-                    speedText.text = "HIZ  " + speed
+                    speedText.text = "OTOMATİK TUR HIZI  " + speed
                     if (scrolling) web.evaluateJavascript("window.__bhSetSpeed && window.__bhSetSpeed($speed)", null)
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
@@ -156,6 +162,26 @@ class MainActivity : Activity() {
         }
         speedRow.addView(seek, LinearLayout.LayoutParams(0, dp(27), 1f).apply { leftMargin = dp(12) })
         panel.addView(speedRow)
+        val scanSpeedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val scanSpeedText = TextView(this).apply { text = "AI TARAMA  " + String.format(Locale.US, "%.1f sn", scanIntervalMs / 1000f); textSize = 9f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(150, 170, 198)) }
+        scanSpeedRow.addView(scanSpeedText)
+        val scanSeek = SeekBar(this).apply {
+            max = 9
+            progress = ((scanIntervalMs - 500) / 500).coerceIn(0, 9)
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(43, 170, 160))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
+                    scanIntervalMs = 500 + p * 500
+                    scanSpeedText.text = "AI TARAMA  " + String.format(Locale.US, "%.1f sn", scanIntervalMs / 1000f)
+                    if (user) prefs.edit().putInt("scan_interval_ms", scanIntervalMs).apply()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        scanSpeedRow.addView(scanSeek, LinearLayout.LayoutParams(0, dp(27), 1f).apply { leftMargin = dp(12) })
+        panel.addView(scanSpeedRow)
         resultScroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
         results = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         resultScroller.addView(results)
@@ -191,6 +217,7 @@ class MainActivity : Activity() {
         if (scrolling) return
         scrolling = true
         galleryLimit = prefs.getInt("gallery_limit", 100)
+        scanIntervalMs = prefs.getInt("scan_interval_ms", 700)
         handler.removeCallbacks(autoScanTask)
         handler.post(autoScanTask)
         status.text = "Tur kontrolleri aranıyor…"
@@ -214,7 +241,7 @@ class MainActivity : Activity() {
         """.trimIndent()
         web.evaluateJavascript(script) { result -> status.text = if (result?.contains("active") == true) "Otomatik tur başladı • İleri gezinme aktif" else "Tur kontrolleri yükleniyor…" }
     }
-    private fun stopScroll() {
+    private fun navigateTour(direction: String) {\n        val script = """(function(){var d="$direction";var labels=d==="back"?/previous|back|left|geri|önceki/i:d==="random"?/random|lucky|rastgele/i:/next|forward|right|ileri|sonraki/i;var es=[...document.querySelectorAll("button,[role=button],a,[title],[aria-label]")];var e=es.find(x=>x.getClientRects().length&&labels.test([x.innerText,x.getAttribute("aria-label"),x.title].filter(Boolean).join(" ")));if(e){e.click();return "clicked"}var key=d==="back"?"ArrowLeft":"ArrowRight";document.dispatchEvent(new KeyboardEvent("keydown",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));document.dispatchEvent(new KeyboardEvent("keyup",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));return "key";})()"""\n        web.evaluateJavascript(script, null)\n    }\n\n    private fun stopScroll() {
         scrolling = false
         handler.removeCallbacks(autoScanTask)
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
@@ -318,20 +345,54 @@ class MainActivity : Activity() {
     }
 
     private fun showGallery() {
-        val items = JSONArray(prefs.getString("gallery_items", "[]"))
-        if (items.length() == 0) { AlertDialog.Builder(this).setTitle("Babel Hunter Galerisi").setMessage("Henüz kayıt yok. Otomatik turu başlat; AI bulduklarını buraya kaydedecek.").setPositiveButton("Tamam", null).show(); return }
+        fun loadItems() = JSONArray(prefs.getString("gallery_items", "[]"))
+        val items = loadItems()
+        if (items.length() == 0) {
+            AlertDialog.Builder(this).setTitle("Babel Hunter Galerisi").setMessage("Henüz kayıt yok. Otomatik turu başlat; AI bulduğu görselleri buraya ekleyecek.").setPositiveButton("Tamam", null).show()
+            return
+        }
         val scroll = ScrollView(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        for (i in items.length() - 1 downTo 0) {
-            val item = items.getJSONObject(i)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
-            val image = ImageView(this).apply { val file = File(filesDir, item.optString("file")); if (file.exists()) setImageBitmap(BitmapFactory.decodeFile(file.absolutePath)); scaleType = ImageView.ScaleType.CENTER_CROP }
-            row.addView(image, LinearLayout.LayoutParams(dp(104), dp(78)))
-            row.addView(TextView(this).apply { text = item.optString("category") + "\n" + item.optString("labels"); textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-            list.addView(row)
+        val dialog = AlertDialog.Builder(this).setTitle("Babel Hunter Galerisi (" + items.length() + ")").setView(scroll).setNegativeButton("Kapat", null).create()
+        fun refresh() {
+            list.removeAllViews()
+            val current = loadItems()
+            dialog.setTitle("Babel Hunter Galerisi (" + current.length() + ")")
+            for (i in current.length() - 1 downTo 0) {
+                val item = current.getJSONObject(i)
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(7)) }
+                val image = ImageView(this).apply {
+                    val file = File(filesDir, item.optString("file"))
+                    if (file.exists()) setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }
+                row.addView(image, LinearLayout.LayoutParams(dp(104), dp(78)))
+                row.addView(TextView(this).apply { text = item.optString("category") + "\\n" + item.optString("labels"); textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.setOnClickListener {
+                    val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(4)) }
+                    val full = ImageView(this).apply { setImageBitmap(BitmapFactory.decodeFile(File(filesDir, item.optString("file")).absolutePath)); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER }
+                    detail.addView(full, LinearLayout.LayoutParams(-1, dp(240)))
+                    detail.addView(TextView(this).apply { text = item.optString("category") + "\\n" + item.optString("labels"); setTextColor(Color.WHITE); textSize = 14f; setPadding(0, dp(8), 0, dp(8)) })
+                    AlertDialog.Builder(this).setTitle("Fotoğraf detayı").setView(detail)
+                        .setNegativeButton("Sil") { _, _ ->
+                            val updated = loadItems()
+                            val rebuilt = JSONArray()
+                            for (j in 0 until updated.length()) {
+                                val candidate = updated.getJSONObject(j)
+                                if (candidate.optString("file") != item.optString("file")) rebuilt.put(candidate)
+                            }
+                            File(filesDir, item.optString("file")).delete()
+                            prefs.edit().putString("gallery_items", rebuilt.toString()).apply()
+                            refresh()
+                        }.setPositiveButton("Kapat", null).show()
+                }
+                list.addView(row)
+                list.addView(View(this).apply { setBackgroundColor(Color.rgb(55, 68, 86)) }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
         }
         scroll.addView(list)
-        AlertDialog.Builder(this).setTitle("Babel Hunter Galerisi (" + items.length() + "/" + galleryLimit + ")").setView(scroll).setPositiveButton("Kapat", null).show()
+        dialog.setOnShowListener { refresh() }
+        dialog.show()
     }
 
     private fun fetchBitmap(imageUrl: String): Bitmap? {
