@@ -69,7 +69,7 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(2, dp(5), 2, dp(12)) }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(TextView(this).apply { text = "BABEL HUNTER"; textSize = 21f; letterSpacing = .08f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
-        brand.addView(TextView(this).apply { text = "WEB KEŞİF  •  AI GÖRSEL ANALİZİ"; textSize = 9f; letterSpacing = .08f; setTextColor(Color.rgb(132, 154, 185)) })
+        brand.addView(TextView(this).apply { text = "WEB KEŞİF  •  BABEL SCOUT AI"; textSize = 9f; letterSpacing = .08f; setTextColor(Color.rgb(132, 154, 185)) })
         header.addView(brand)
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(TextView(this).apply { text = "● HAZIR"; textSize = 10f; setTextColor(Color.rgb(74, 222, 128)); setPadding(dp(9), dp(6), dp(9), dp(6)); background = bg(Color.rgb(20, 48, 43), 20) })
