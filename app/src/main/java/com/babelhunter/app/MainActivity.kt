@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     @Volatile private var imageEmbedder: ImageEmbedder? = null
     @Volatile private var semanticMatchingEnabled = true
     @Volatile private var similarityThreshold = 0.78f
+    @Volatile private var semanticModelState = "Model henüz yüklenmedi"
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var scrolling = false
     private var speed = 5
@@ -592,7 +593,21 @@ class MainActivity : Activity() {
             }
         }
         try {
-            val semanticEmbedding = try { getSemanticEmbedding(frame) } catch (_: Exception) { null }
+            var semanticFailure: String? = null
+            val semanticEmbedding = if (semanticMatchingEnabled) {
+                try {
+                    getSemanticEmbedding(frame).also {
+                        semanticModelState = if (it != null) "MobileNetV3 etkin • " + it.size + " özellik" else "Embedding üretilemedi"
+                    }
+                } catch (modelError: Exception) {
+                    semanticFailure = (modelError.cause ?: modelError).message ?: modelError.javaClass.simpleName
+                    semanticModelState = "Model hatası: " + semanticFailure!!.take(90)
+                    null
+                }
+            } else {
+                semanticModelState = "Derin benzerlik kapalı"
+                null
+            }
             val input = InputImage.fromBitmap(frame, 0)
             val fullLabels = try {
                 Tasks.await(labeler.process(input), 12, TimeUnit.SECONDS)
@@ -642,7 +657,10 @@ class MainActivity : Activity() {
             if (!autoSaveEnabled) {
                 runOnUiThread {
                     status.text = "Babel Scout analiz etti: " + inferCategory(labelText) + " • " + labelText
-                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz tamamlandı; otomatik kayıt ayarlardan kapalı."
+                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text =
+                        "Kare $frameNo • Analiz tamamlandı; kayıt kapalı. " +
+                        (if (semanticEmbedding != null) "MobileNetV3 " + semanticEmbedding.size + " özellik çıkardı."
+                         else "Derin model kullanılamadı: " + (semanticFailure ?: semanticModelState))
                 }
                 return
             }
@@ -656,7 +674,8 @@ class MainActivity : Activity() {
                 runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Neredeyse aynı görsel; tekrar kaydedilmedi." }
                 return
             }
-            val similar = (semanticEmbedding?.let { findSemanticCollection(all, it) }) ?: findSimilarCollection(all, visualHash, labelText)
+            val semanticMatch = semanticEmbedding?.let { findSemanticCollection(all, it) }
+            val similar = semanticMatch ?: findSimilarCollection(all, visualHash, labelText)
             val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
             val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
             FileOutputStream(file).use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -664,12 +683,15 @@ class MainActivity : Activity() {
                 put("file", file.name); put("url", capturedUrl); put("labels", labelText)
                 put("category", category); put("savedAt", System.currentTimeMillis())
                 put("phash", visualHash); put("groupId", groupId); put("similarity", similar?.score ?: 0)
+                put("similarityMethod", if (semanticMatch != null) "MobileNetV3 cosine" else if (semanticEmbedding != null) "MobileNetV3 yeni koleksiyon" else "pHash/etiket fallback")
                 if (semanticEmbedding != null) put("embedding", JSONArray().apply { semanticEmbedding.forEach { put(it.toDouble()) } })
             })
             prefs.edit().putString("gallery_items", all.toString()).apply()
             runOnUiThread {
                 status.text = "Babel Scout: $category • $labelText"
-                if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • $labelText • Kaydedildi."
+                if (::scanFrameLabel.isInitialized) scanFrameLabel.text =
+                    "Kare $frameNo • $labelText • Kaydedildi. " +
+                    (if (semanticEmbedding != null) "MobileNetV3 aktif." else "Derin model kullanılamadı; " + (semanticFailure ?: "pHash yedeği"))
             }
         } catch (e: Exception) {
             val rootError = e.cause ?: e
@@ -798,6 +820,10 @@ class MainActivity : Activity() {
             isChecked = prefs.getBoolean("semantic_matching_enabled", true)
         }
         content.addView(semanticSwitch)
+        content.addView(TextView(this).apply {
+            text = "Model durumu: " + semanticModelState
+            textSize = 11f; setTextColor(if (semanticModelState.startsWith("MobileNetV3 etkin")) Color.rgb(74, 222, 128) else Color.rgb(255, 190, 90)); setPadding(0, 0, 0, dp(5))
+        })
         content.addView(TextView(this).apply {
             text = "Cihazda çalışan görsel embedding modeli; benzer kareleri öğrenilmiş görsel özellikleriyle eşleştirir."
             textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 0, 0, dp(8))
