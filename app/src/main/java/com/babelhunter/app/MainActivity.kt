@@ -65,8 +65,10 @@ class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var scrolling = false
-    private var speed = 3
+    private var speed = 5
     private var scanIntervalMs = 700
+    @Volatile private var objectDetectionEnabled = true
+    @Volatile private var autoSaveEnabled = true
     private var scanId = 0
     private val scanningUrls = mutableSetOf<String>()
     private val prefs by lazy { getSharedPreferences("babel_hunter", MODE_PRIVATE) }
@@ -173,8 +175,8 @@ class MainActivity : Activity() {
         autoControls.addView(button("Ⅱ DURDUR", false) { stopScroll() }, LinearLayout.LayoutParams(dp(92), dp(42)).apply { leftMargin = dp(4) })
         panel.addView(autoControls)
         val manualControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { navigateTour("back") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { navigateTour("next") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        manualControls.addView(button("← ÖNCEKİ GÖRSEL", false) { scanningActive = true; navigateTour("back") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        manualControls.addView(button("SONRAKİ GÖRSEL →", false) { scanningActive = true; navigateTour("next") { handler.postDelayed({ captureCurrentFrame() }, 450L) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         panel.addView(manualControls)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -265,7 +267,9 @@ class MainActivity : Activity() {
         scanIntervalMs = prefs.getInt("scan_interval_ms", 700)
         lastObservedImageUrl = ""
         handler.removeCallbacks(autoTourTask)
-        handler.removeCallbacks(autoTourTask)
+        speed = prefs.getInt("tour_speed", 5)
+        objectDetectionEnabled = prefs.getBoolean("object_detection_enabled", true)
+        autoSaveEnabled = prefs.getBoolean("auto_save_enabled", true)
         scanningActive = true
         status.text = "Babel Scout etkin • Önizleme ve analiz aynı WebView karesinden alınır"
         captureCurrentFrame()
@@ -502,9 +506,10 @@ class MainActivity : Activity() {
         try {
             val input = InputImage.fromBitmap(frame, 0)
             val fullLabels = Tasks.await(labeler.process(input), 5, TimeUnit.SECONDS)
-            val detectedObjects = try {
-                Tasks.await(objectDetector.process(input), 2, TimeUnit.SECONDS)
+            val detectedObjects = if (objectDetectionEnabled) try {
+                Tasks.await(objectDetector.process(input), 3, TimeUnit.SECONDS)
             } catch (_: Exception) { emptyList<com.google.mlkit.vision.objects.DetectedObject>() }
+            else emptyList()
             val collected = linkedSetOf<String>()
             fullLabels.filter { it.confidence >= 0.30f }.sortedByDescending { it.confidence }.take(10).forEach { collected.add(it.text) }
             detectedObjects.take(6).forEach { obj ->
@@ -527,6 +532,13 @@ class MainActivity : Activity() {
                 return
             }
             val labelText = collected.take(12).joinToString(", ")
+            if (!autoSaveEnabled) {
+                runOnUiThread {
+                    status.text = "Babel Scout analiz etti: " + inferCategory(labelText) + " • " + labelText
+                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz tamamlandı; otomatik kayıt ayarlardan kapalı."
+                }
+                return
+            }
             val visualHash = perceptualHash(frame)
             val category = inferCategory(labelText)
             val all = JSONArray(prefs.getString("gallery_items", "[]"))
@@ -633,13 +645,49 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
+        val objectSwitch = Switch(this).apply {
+            text = "Nesne tespitini kullan"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("object_detection_enabled", true)
+        }
+        val saveSwitch = Switch(this).apply {
+            text = "Bulunan kareleri özel galeriye kaydet"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("auto_save_enabled", true)
+        }
+        content.addView(objectSwitch)
+        content.addView(TextView(this).apply {
+            text = "Kapalıysa yalnızca genel görsel etiketleme yapılır."
+            textSize = 11f; setTextColor(Color.LTGRAY); setPadding(0, 0, 0, dp(8))
+        })
+        content.addView(saveSwitch)
+        content.addView(TextView(this).apply {
+            text = "Özel galeri kapasitesi"
+            textSize = 12f; setTextColor(Color.rgb(170, 195, 225)); setPadding(0, dp(14), 0, dp(5))
+        })
         val options = arrayOf("25 fotoğraf", "50 fotoğraf", "100 fotoğraf", "250 fotoğraf", "500 fotoğraf", "Sınırsız")
         val values = intArrayOf(25, 50, 100, 250, 500, 100000)
-        val selected = values.indexOf(galleryLimit).let { if (it < 0) 2 else it }
-        AlertDialog.Builder(this).setTitle("Ayarlar • Galeri kayıt sınırı").setSingleChoiceItems(options, selected) { dialog, which ->
-            galleryLimit = values[which]; prefs.edit().putInt("gallery_limit", galleryLimit).apply(); dialog.dismiss()
-            status.text = "Galeri sınırı: " + options[which]
-        }.setNegativeButton("Kapat", null).show()
+        val selected = values.indexOf(prefs.getInt("gallery_limit", 100)).let { if (it < 0) 2 else it }
+        val capacity = Spinner(this)
+        capacity.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
+        capacity.setSelection(selected)
+        content.addView(capacity)
+        AlertDialog.Builder(this).setTitle("Babel Scout • Yapay zekâ ayarları").setView(content)
+            .setPositiveButton("Kaydet") { _, _ ->
+                objectDetectionEnabled = objectSwitch.isChecked
+                autoSaveEnabled = saveSwitch.isChecked
+                galleryLimit = values[capacity.selectedItemPosition]
+                prefs.edit()
+                    .putBoolean("object_detection_enabled", objectDetectionEnabled)
+                    .putBoolean("auto_save_enabled", autoSaveEnabled)
+                    .putInt("gallery_limit", galleryLimit)
+                    .apply()
+                status.text = "Babel Scout ayarları kaydedildi."
+            }.setNegativeButton("İptal", null).show()
     }
 
     private fun showGallery() {
