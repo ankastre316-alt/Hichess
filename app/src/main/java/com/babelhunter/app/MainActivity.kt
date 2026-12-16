@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -45,6 +46,9 @@ class MainActivity : Activity() {
     private var analysisBusy = false
     private var pendingScanUrl: String? = null
     private var lastObservedImageUrl = ""
+    private var lastFrameFingerprint = ""
+    private var candidateFrameFingerprint = ""
+    private var candidateFrameCount = 0
     private var scanningActive = false
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
     private val worker = Executors.newSingleThreadExecutor()
@@ -66,15 +70,32 @@ class MainActivity : Activity() {
     }
     private val autoScanTask = object : Runnable {
         override fun run() {
-            if (!scanningActive) return
-            web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw ->
-                val u = try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_: Exception) { "" }
-                if (u.startsWith("http") && u != lastObservedImageUrl) {
-                    lastObservedImageUrl = u
-                    if (analysisBusy) pendingScanUrl = u else analyzeAndMaybeSave(u)
+            if (!scanningActive || !::web.isInitialized) return
+            try {
+                val full = Bitmap.createBitmap(web.width.coerceAtLeast(1), web.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                web.draw(Canvas(full))
+                val left = (full.width * 0.04f).toInt()
+                val top = (full.height * 0.08f).toInt()
+                val width = (full.width * 0.92f).toInt().coerceAtLeast(1)
+                val height = (full.height * 0.82f).toInt().coerceAtLeast(1)
+                val frame = Bitmap.createBitmap(full, left, top, width.coerceAtMost(full.width-left), height.coerceAtMost(full.height-top))
+                full.recycle()
+                worker.execute {
+                    try {
+                        val fingerprint = frameFingerprint(frame)
+                        if (fingerprint == candidateFrameFingerprint) candidateFrameCount++ else {
+                            candidateFrameFingerprint = fingerprint
+                            candidateFrameCount = 1
+                        }
+                        if (candidateFrameCount >= 2 && fingerprint != lastFrameFingerprint && !analysisBusy) {
+                            lastFrameFingerprint = fingerprint
+                            analysisBusy = true
+                            analyzeCapturedFrame(frame)
+                        } else frame.recycle()
+                    } catch (_: Exception) { if (!frame.isRecycled) frame.recycle() }
                 }
-            }
-            if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong())
+            } catch (_: Exception) {}
+            if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(500L))
         }
     }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
@@ -391,6 +412,66 @@ class MainActivity : Activity() {
             }
         }
         return best
+    }
+
+    private fun frameFingerprint(bitmap: Bitmap): String {
+        val small = Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+        val px = IntArray(24 * 24)
+        small.getPixels(px, 0, 24, 0, 0, 24, 24)
+        small.recycle()
+        val gray = DoubleArray(px.size) { n ->
+            val v = px[n]
+            0.299 * Color.red(v) + 0.587 * Color.green(v) + 0.114 * Color.blue(v)
+        }
+        val avg = gray.average()
+        return buildString(gray.size) { gray.forEach { append(if (it >= avg) '1' else '0') } }
+    }
+
+    private fun analyzeCapturedFrame(frame: Bitmap) {
+        val frameNo = ++scanFrameCount
+        runOnUiThread {
+            if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Sayfadaki görüntü analiz ediliyor…"
+            if (::scanPreview.isInitialized) scanPreview.setImageBitmap(Bitmap.createScaledBitmap(frame, 240, 180, true))
+        }
+        try {
+            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(frame, 0)), 20, TimeUnit.SECONDS)
+            val strong = labels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(8)
+            if (strong.isEmpty()) {
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Tanınabilir nesne bulunamadı." }
+                return
+            }
+            val labelText = strong.joinToString(", ") { it.text }
+            val visualHash = perceptualHash(frame)
+            val lower = labelText.lowercase(Locale.ROOT)
+            val category = when {
+                listOf("person","people","human","face","crowd","man","woman","child").any { lower.contains(it) } -> "İnsan"
+                listOf("animal","dog","cat","bird","horse","fish","wildlife","bear","insect").any { lower.contains(it) } -> "Hayvan"
+                listOf("building","house","architecture","skyscraper","church","castle","bridge").any { lower.contains(it) } -> "Bina"
+                listOf("tree","flower","plant","forest","mountain","beach","lake","ocean","landscape").any { lower.contains(it) } -> "Doğa"
+                listOf("car","vehicle","truck","bicycle","motorcycle","airplane","boat").any { lower.contains(it) } -> "Araç"
+                else -> "Diğer"
+            }
+            val all = JSONArray(prefs.getString("gallery_items", "[]"))
+            val similar = findSimilarCollection(all, visualHash, labelText)
+            val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
+            val file = File(filesDir, "babel_" + System.currentTimeMillis() + ".jpg")
+            FileOutputStream(file).use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            all.put(JSONObject().apply {
+                put("file", file.name); put("url", web.url ?: "webview-capture"); put("labels", labelText)
+                put("category", category); put("savedAt", System.currentTimeMillis())
+                put("phash", visualHash); put("groupId", groupId); put("similarity", similar?.score ?: 0)
+            })
+            prefs.edit().putString("gallery_items", all.toString()).apply()
+            runOnUiThread {
+                status.text = "Babel Scout: $category • $labelText"
+                if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • $labelText • Kaydedildi."
+            }
+        } catch (e: Exception) {
+            runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz hatası: " + e.javaClass.simpleName }
+        } finally {
+            if (!frame.isRecycled) frame.recycle()
+            analysisBusy = false
+        }
     }
 
     private fun analyzeAndMaybeSave(imageUrl: String) {
