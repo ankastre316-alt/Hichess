@@ -1,6 +1,7 @@
 package com.babelhunter.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -20,6 +21,10 @@ import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.android.gms.tasks.Tasks
 import org.json.JSONArray
 import org.json.JSONTokener
+import java.io.File
+import java.io.FileOutputStream
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -40,6 +45,10 @@ class MainActivity : Activity() {
     private var scrolling = false
     private var speed = 3
     private var scanId = 0
+    private val prefs by lazy { getSharedPreferences("babel_hunter", MODE_PRIVATE) }
+    private var galleryLimit = 100
+    private val seenUrls = mutableSetOf<String>()
+    private val autoScanTask = object : Runnable { override fun run() { if (scrolling) { web.evaluateJavascript("(function(){var a=[...document.images].filter(i=>i.getClientRects().length&&i.naturalWidth>180&&i.naturalHeight>120).sort((x,y)=>(y.naturalWidth*y.naturalHeight)-(x.naturalWidth*x.naturalHeight));return a.length?(a[0].currentSrc||a[0].src):'';})()") { raw -> val u=try { JSONTokener(raw).nextValue() as? String ?: "" } catch (_:Exception) { "" }; if(u.startsWith("http")) analyzeAndMaybeSave(u) }; handler.postDelayed(this, 500) } } }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +68,10 @@ class MainActivity : Activity() {
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(TextView(this).apply { text = "● HAZIR"; textSize = 10f; setTextColor(Color.rgb(74, 222, 128)); setPadding(dp(9), dp(6), dp(9), dp(6)); background = bg(Color.rgb(20, 48, 43), 20) })
         root.addView(header)
+        val utilityRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        utilityRow.addView(button("GALERİ", false) { showGallery() }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(5) })
+        utilityRow.addView(button("AYARLAR", false) { showSettings() }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(5) })
+        root.addView(utilityRow)
 
         val addressBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = bg(Color.rgb(23, 34, 54), 14); setPadding(dp(8), dp(3), dp(4), dp(3)) }
         address = EditText(this).apply {
@@ -177,6 +190,9 @@ class MainActivity : Activity() {
         if (web.url == null) { status.text = "Önce tur sayfasını aç."; return }
         if (scrolling) return
         scrolling = true
+        galleryLimit = prefs.getInt("gallery_limit", 100)
+        handler.removeCallbacks(autoScanTask)
+        handler.post(autoScanTask)
         status.text = "Tur kontrolleri aranıyor…"
         val script = """
             (function(){
@@ -196,10 +212,11 @@ class MainActivity : Activity() {
               window.__bhTimer=setInterval(window.__bhStep,Math.max(900,Math.round(1500/Math.max(1,window.__bhSpeed/3))));window.__bhStep();return "tour automation active";
             })();
         """.trimIndent()
-        web.evaluateJavascript(script, null) { result -> status.text = if (result?.contains("active") == true) "Otomatik tur başladı • İleri gezinme aktif" else "Tur kontrolleri yükleniyor…" }
+        web.evaluateJavascript(script) { result -> status.text = if (result?.contains("active") == true) "Otomatik tur başladı • İleri gezinme aktif" else "Tur kontrolleri yükleniyor…" }
     }
     private fun stopScroll() {
         scrolling = false
+        handler.removeCallbacks(autoScanTask)
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
         if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Otomatik geçiş durduruldu"
     }
@@ -230,7 +247,7 @@ class MainActivity : Activity() {
                         if (id != scanId) break
                         try {
                             val bitmap = fetchBitmap(imageUrl) ?: continue
-                            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+                            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)), 450, TimeUnit.MILLISECONDS)
                             val labelText = labels.sortedByDescending { it.confidence }.take(5).joinToString(", ") { it.text }
                             val term = requestedTerm
                             val normalizedLabels = labelText.lowercase(Locale.ROOT)
@@ -320,8 +337,8 @@ class MainActivity : Activity() {
     private fun fetchBitmap(imageUrl: String): Bitmap? {
         if (!imageUrl.startsWith("https://") && !imageUrl.startsWith("http://")) return null
         val connection = URL(imageUrl).openConnection() as HttpURLConnection
-        connection.connectTimeout = 7000
-        connection.readTimeout = 7000
+        connection.connectTimeout = 400
+        connection.readTimeout = 400
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
         connection.setRequestProperty("Referer", web.url ?: "")
