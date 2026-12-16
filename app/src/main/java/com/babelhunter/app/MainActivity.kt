@@ -261,7 +261,7 @@ class MainActivity : Activity() {
         resultScroller.addView(results)
         panel.addView(resultScroller)
         root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        val pageScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = true; addView(root, ScrollView.LayoutParams(-1, ScrollView.LayoutParams.WRAP_CONTENT)) }
+        val pageScroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = true; addView(root, android.widget.FrameLayout.LayoutParams(-1, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)) }
         setContentView(pageScroll)
         address.setText(defaultStartUrl)
         web.loadUrl(defaultStartUrl)
