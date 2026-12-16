@@ -9,8 +9,8 @@ android {
         applicationId = "com.babelhunter.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 11
-        versionName = "3.8"
+        versionCode = 12
+        versionName = "3.9"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
