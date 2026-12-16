@@ -241,7 +241,12 @@ class MainActivity : Activity() {
         """.trimIndent()
         web.evaluateJavascript(script) { result -> status.text = if (result?.contains("active") == true) "Otomatik tur başladı • İleri gezinme aktif" else "Tur kontrolleri yükleniyor…" }
     }
-    private fun navigateTour(direction: String) {\n        val script = """(function(){var d="$direction";var labels=d==="back"?/previous|back|left|geri|önceki/i:d==="random"?/random|lucky|rastgele/i:/next|forward|right|ileri|sonraki/i;var es=[...document.querySelectorAll("button,[role=button],a,[title],[aria-label]")];var e=es.find(x=>x.getClientRects().length&&labels.test([x.innerText,x.getAttribute("aria-label"),x.title].filter(Boolean).join(" ")));if(e){e.click();return "clicked"}var key=d==="back"?"ArrowLeft":"ArrowRight";document.dispatchEvent(new KeyboardEvent("keydown",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));document.dispatchEvent(new KeyboardEvent("keyup",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));return "key";})()"""\n        web.evaluateJavascript(script, null)\n    }\n\n    private fun stopScroll() {
+    private fun navigateTour(direction: String) {
+        val script = """(function(){var d="$direction";var labels=d==="back"?/previous|back|left|geri|önceki/i:d==="random"?/random|lucky|rastgele/i:/next|forward|right|ileri|sonraki/i;var es=[...document.querySelectorAll("button,[role=button],a,[title],[aria-label]")];var e=es.find(x=>x.getClientRects().length&&labels.test([x.innerText,x.getAttribute("aria-label"),x.title].filter(Boolean).join(" ")));if(e){e.click();return "clicked"}var key=d==="back"?"ArrowLeft":"ArrowRight";document.dispatchEvent(new KeyboardEvent("keydown",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));document.dispatchEvent(new KeyboardEvent("keyup",{key:key,code:key,which:key==="ArrowLeft"?37:39,keyCode:key==="ArrowLeft"?37:39,bubbles:true}));return "key";})()"""
+        web.evaluateJavascript(script, null)
+    }
+
+    private fun stopScroll() {
         scrolling = false
         handler.removeCallbacks(autoScanTask)
         if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
