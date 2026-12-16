@@ -26,6 +26,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val defaultStartUrl = "https://www.galleryofbabel.com/"
     private lateinit var web: WebView
     private lateinit var address: EditText
     private lateinit var status: TextView
@@ -90,7 +91,8 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
-                    status.text = "Sayfa hazır • Görsel taraması başlatılabilir"
+                    status.text = "Gallery of Babel hazır • Otomatik görsel geçişi aktif"
+                    if (!scrolling) postDelayed({ startScroll() }, 900)
                 }
             }
             webChromeClient = WebChromeClient()
@@ -147,6 +149,8 @@ class MainActivity : Activity() {
         panel.addView(resultScroller)
         root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setContentView(root)
+        address.setText(defaultStartUrl)
+        web.loadUrl(defaultStartUrl)
 
         address.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_GO) { loadAddress(); true } else false }
         searchTerm.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEARCH) { scanImages(); true } else false }
