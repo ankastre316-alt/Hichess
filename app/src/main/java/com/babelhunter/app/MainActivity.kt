@@ -82,6 +82,10 @@ class MainActivity : Activity() {
     private val autoScanTask = object : Runnable {
         override fun run() {
             if (!scanningActive || !::web.isInitialized) return
+            if (analysisBusy) {
+                handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(500L))
+                return
+            }
             try {
                 val full = Bitmap.createBitmap(web.width.coerceAtLeast(1), web.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 web.draw(Canvas(full))
