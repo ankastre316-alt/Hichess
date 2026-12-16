@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var scanButton: Button
     private lateinit var results: LinearLayout
     private lateinit var resultScroller: HorizontalScrollView
+    private lateinit var scanPreview: ImageView
+    private lateinit var scanFrameLabel: TextView
+    private var scanFrameCount = 0
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -182,6 +185,12 @@ class MainActivity : Activity() {
         }
         scanSpeedRow.addView(scanSeek, LinearLayout.LayoutParams(0, dp(27), 1f).apply { leftMargin = dp(12) })
         panel.addView(scanSpeedRow)
+        val liveScanRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(4)) }
+        scanPreview = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(29, 43, 65)) }
+        liveScanRow.addView(scanPreview, LinearLayout.LayoutParams(dp(76), dp(58)))
+        scanFrameLabel = TextView(this).apply { text = "Babel Scout beklemede • Tarama kareleri burada gösterilir"; textSize = 10f; setTextColor(Color.rgb(177, 194, 219)); setPadding(dp(9), 0, 0, 0) }
+        liveScanRow.addView(scanFrameLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(liveScanRow)
         resultScroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
         results = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         resultScroller.addView(results)
@@ -309,13 +318,34 @@ class MainActivity : Activity() {
     }
 
     private fun analyzeAndMaybeSave(imageUrl: String) {
-        if (!seenUrls.add(imageUrl)) return
+        if (seenUrls.contains(imageUrl) || !scanningUrls.add(imageUrl)) return
+        scanFrameCount++
+        val frameNo = scanFrameCount
+        runOnUiThread {
+            if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Görsel alınıyor ve analiz kuyruğunda…"
+        }
         worker.execute {
+            var bitmap: Bitmap? = null
             try {
-                val bitmap = fetchBitmap(imageUrl) ?: return@execute
-                val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+                bitmap = fetchBitmap(imageUrl)
+                if (bitmap == null) {
+                    seenUrls.add(imageUrl)
+                    runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Görsel okunamadı; sonraki kareye geçiliyor." }
+                    return@execute
+                }
+                val preview = Bitmap.createScaledBitmap(bitmap, 240, 180, true)
+                runOnUiThread {
+                    if (::scanPreview.isInitialized) scanPreview.setImageBitmap(preview)
+                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Babel Scout görüntüyü inceliyor…"
+                }
+                val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)), 3, TimeUnit.SECONDS)
                 val strong = labels.filter { it.confidence >= 0.52f }.sortedByDescending { it.confidence }.take(6)
-                if (strong.isEmpty()) { bitmap.recycle(); return@execute }
+                seenUrls.add(imageUrl)
+                if (strong.isEmpty()) {
+                    bitmap.recycle()
+                    runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Anlamlı bulgu yok; sonraki görsele geçiliyor." }
+                    return@execute
+                }
                 val labelText = strong.joinToString(", ") { it.text }
                 val lower = labelText.lowercase(Locale.ROOT)
                 val category = when {
@@ -334,8 +364,13 @@ class MainActivity : Activity() {
                 bitmap.recycle()
                 all.put(JSONObject().apply { put("file", file.name); put("url", imageUrl); put("labels", labelText); put("category", category); put("savedAt", System.currentTimeMillis()) })
                 prefs.edit().putString("gallery_items", all.toString()).apply()
-                runOnUiThread { status.text = "Bulundu: " + category + " • " + labelText + " • Galeri: " + all.length() + "/" + galleryLimit }
-            } catch (_: Exception) { }
+                runOnUiThread { status.text = "Bulundu: " + category + " • " + labelText + " • Galeri: " + all.length() + "/" + galleryLimit; if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Bulundu: $category — kaydedildi. Sonraki kare bekleniyor." }
+            } catch (_: Exception) {
+                seenUrls.add(imageUrl)
+                runOnUiThread { if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Analiz tamamlanamadı; sonraki görsele geçiliyor." }
+            } finally {
+                scanningUrls.remove(imageUrl)
+            }
         }
     }
 
