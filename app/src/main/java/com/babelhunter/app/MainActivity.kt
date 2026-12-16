@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (!scrolling) return
             navigateTour("next")
-            handler.postDelayed(this, (9500L - (speed - 1) * 850L).coerceAtLeast(1800L))
+            handler.postDelayed(this, (1100L - speed * 95L).coerceAtLeast(150L))
         }
     }
     private val autoScanTask = object : Runnable {
@@ -95,6 +95,13 @@ class MainActivity : Activity() {
                 val height = (full.height * 0.82f).toInt().coerceAtLeast(1)
                 val frame = Bitmap.createBitmap(full, left, top, width.coerceAtMost(full.width-left), height.coerceAtMost(full.height-top))
                 full.recycle()
+                runOnUiThread {
+                    if (::scanPreview.isInitialized) {
+                        val preview = Bitmap.createScaledBitmap(frame, 480, (480f * frame.height / frame.width).toInt().coerceAtLeast(1), true)
+                        scanPreview.setImageBitmap(preview)
+                    }
+                    if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Babel Scout • Kare yakalandı, değişim kontrol ediliyor…"
+                }
                 analysisBusy = true
                 worker.execute {
                     try {
@@ -103,14 +110,14 @@ class MainActivity : Activity() {
                             candidateFrameFingerprint = fingerprint
                             candidateFrameCount = 1
                         }
-                        if (candidateFrameCount >= 2 && fingerprint != lastFrameFingerprint && !analysisBusy) {
+                        if (candidateFrameCount >= 2 && fingerprint != lastFrameFingerprint) {
                             lastFrameFingerprint = fingerprint
                             analyzeCapturedFrame(frame)
                         } else { frame.recycle(); analysisBusy = false }
                     } catch (_: Exception) { if (!frame.isRecycled) frame.recycle(); analysisBusy = false }
                 }
             } catch (_: Exception) { analysisBusy = false }
-            if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(500L))
+            if (scanningActive) handler.postDelayed(this, scanIntervalMs.toLong().coerceAtLeast(250L))
         }
     }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
@@ -214,7 +221,7 @@ class MainActivity : Activity() {
         speedRow.addView(speedText)
         val seek = SeekBar(this).apply {
             max = 9
-            progress = 2
+            progress = 4
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(65, 132, 242))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -234,12 +241,12 @@ class MainActivity : Activity() {
         scanSpeedRow.addView(scanSpeedText)
         val scanSeek = SeekBar(this).apply {
             max = 9
-            progress = ((scanIntervalMs - 500) / 500).coerceIn(0, 9)
+            progress = ((scanIntervalMs - 250) / 500).coerceIn(0, 9)
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(43, 170, 160))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
-                    scanIntervalMs = 500 + p * 500
+                    scanIntervalMs = 250 + p * 500
                     scanSpeedText.text = "AI TARAMA  " + String.format(Locale.US, "%.1f sn", scanIntervalMs / 1000f)
                     if (user) prefs.edit().putInt("scan_interval_ms", scanIntervalMs).apply()
                 }
@@ -250,9 +257,9 @@ class MainActivity : Activity() {
         scanSpeedRow.addView(scanSeek, LinearLayout.LayoutParams(0, dp(27), 1f).apply { leftMargin = dp(12) })
         panel.addView(scanSpeedRow)
         val liveScanRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, dp(4)) }
-        scanPreview = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(29, 43, 65)) }
-        liveScanRow.addView(scanPreview, LinearLayout.LayoutParams(-1, dp(190)))
-        scanFrameLabel = TextView(this).apply { text = "Babel Scout beklemede • Tarama kareleri burada gösterilir"; textSize = 10f; setTextColor(Color.rgb(177, 194, 219)); setPadding(dp(9), 0, 0, 0) }
+        scanPreview = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.rgb(5, 8, 15)); adjustViewBounds = true }
+        liveScanRow.addView(scanPreview, LinearLayout.LayoutParams(-1, dp(210)))
+        scanFrameLabel = TextView(this).apply { text = "Babel Scout başlatılınca analiz ettiği kare burada görünecek"; textSize = 10f; setTextColor(Color.rgb(177, 194, 219)); setPadding(dp(9), 0, 0, 0) }
         liveScanRow.addView(scanFrameLabel, LinearLayout.LayoutParams(-1, -2))
         liveScanRow.orientation = LinearLayout.VERTICAL
         panel.addView(TextView(this).apply { text = "BABEL SCOUT • CANLI GÖRÜNTÜ"; textSize = 10f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(74, 190, 180)); setPadding(0, dp(8), 0, dp(5)) })
@@ -467,8 +474,11 @@ class MainActivity : Activity() {
     private fun analyzeCapturedFrame(frame: Bitmap) {
         val frameNo = ++scanFrameCount
         runOnUiThread {
-            if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Sayfadaki görüntü analiz ediliyor…"
-            if (::scanPreview.isInitialized) scanPreview.setImageBitmap(Bitmap.createScaledBitmap(frame, 240, 180, true))
+            if (::scanFrameLabel.isInitialized) scanFrameLabel.text = "Kare $frameNo • Görsel analiz ediliyor…"
+            if (::scanPreview.isInitialized) {
+                val preview = Bitmap.createScaledBitmap(frame, 480, (480f * frame.height / frame.width).toInt().coerceAtLeast(1), true)
+                scanPreview.setImageBitmap(preview)
+            }
         }
         try {
             val input = InputImage.fromBitmap(frame, 0)
