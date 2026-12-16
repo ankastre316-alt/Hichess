@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         address = EditText(this).apply {
             hint = "Gallery of Babel bağlantısını yapıştır"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
             setPadding(12, 0, 12, 0)
