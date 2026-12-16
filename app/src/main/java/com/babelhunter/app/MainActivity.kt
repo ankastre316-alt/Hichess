@@ -158,6 +158,7 @@ class MainActivity : Activity() {
 
         web = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -470,11 +471,14 @@ class MainActivity : Activity() {
             if (::scanPreview.isInitialized) scanPreview.setImageBitmap(Bitmap.createScaledBitmap(frame, 240, 180, true))
         }
         try {
-            val detectedObjects = Tasks.await(objectDetector.process(InputImage.fromBitmap(frame, 0)), 20, TimeUnit.SECONDS)
-            val fullLabels = Tasks.await(labeler.process(InputImage.fromBitmap(frame, 0)), 20, TimeUnit.SECONDS)
+            val input = InputImage.fromBitmap(frame, 0)
+            val fullLabels = Tasks.await(labeler.process(input), 5, TimeUnit.SECONDS)
+            val detectedObjects = try {
+                Tasks.await(objectDetector.process(input), 2, TimeUnit.SECONDS)
+            } catch (_: Exception) { emptyList<com.google.mlkit.vision.objects.DetectedObject>() }
             val collected = linkedSetOf<String>()
-            fullLabels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(8).forEach { collected.add(it.text) }
-            detectedObjects.take(8).forEach { obj ->
+            fullLabels.filter { it.confidence >= 0.30f }.sortedByDescending { it.confidence }.take(10).forEach { collected.add(it.text) }
+            detectedObjects.take(6).forEach { obj ->
                 obj.labels.filter { it.confidence >= 0.35f }.forEach { collected.add(it.text) }
                 val box = obj.boundingBox
                 val left = box.left.coerceIn(0, frame.width - 1)
@@ -484,7 +488,7 @@ class MainActivity : Activity() {
                 if (right - left >= 24 && bottom - top >= 24) {
                     val crop = Bitmap.createBitmap(frame, left, top, right - left, bottom - top)
                     try {
-                        val cropLabels = Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0)), 10, TimeUnit.SECONDS)
+                        val cropLabels = Tasks.await(labeler.process(InputImage.fromBitmap(crop, 0)), 3, TimeUnit.SECONDS)
                         cropLabels.filter { it.confidence >= 0.35f }.sortedByDescending { it.confidence }.take(4).forEach { collected.add(it.text) }
                     } finally { crop.recycle() }
                 }
