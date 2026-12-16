@@ -440,6 +440,32 @@ class MainActivity : Activity() {
 
     private data class SimilarityMatch(val groupId: String, val score: Int)
 
+    private fun inferCategory(labels: String): String {
+        val v = labels.lowercase(Locale.ROOT)
+        return when {
+            listOf("person","people","human","face","crowd","man","woman","child").any { v.contains(it) } -> "İnsan"
+            listOf("animal","dog","cat","bird","horse","fish","wildlife","bear","insect","elephant","lion").any { v.contains(it) } -> "Hayvan"
+            listOf("building","house","architecture","skyscraper","church","castle","bridge","tower").any { v.contains(it) } -> "Mimari"
+            listOf("tree","flower","plant","forest","mountain","beach","lake","ocean","landscape","river","sky").any { v.contains(it) } -> "Doğa"
+            listOf("car","vehicle","truck","bicycle","motorcycle","airplane","boat","train").any { v.contains(it) } -> "Araç"
+            listOf("food","fruit","vegetable","meal","pizza","bread","dessert","drink").any { v.contains(it) } -> "Yiyecek"
+            listOf("painting","art","sculpture","drawing","illustration","craft").any { v.contains(it) } -> "Sanat"
+            listOf("computer","phone","technology","screen","keyboard","electronic").any { v.contains(it) } -> "Teknoloji"
+            listOf("text","document","book","poster","sign","receipt","letter").any { v.contains(it) } -> "Yazı / Belge"
+            listOf("sport","ball","football","basketball","tennis","skateboard").any { v.contains(it) } -> "Spor"
+            else -> "Diğer"
+        }
+    }
+
+    private fun isNearDuplicate(all: JSONArray, hash: String): Boolean {
+        for (i in 0 until all.length()) {
+            val item = all.optJSONObject(i) ?: continue
+            val oldHash = item.optString("phash")
+            if (oldHash.length == 64 && hashDistance(hash, oldHash) <= 3) return true
+        }
+        return false
+    }
+
     private fun findSimilarCollection(all: JSONArray, hash: String, labels: String): SimilarityMatch? {
         var best: SimilarityMatch? = null
         for (i in 0 until all.length()) {
@@ -509,15 +535,7 @@ class MainActivity : Activity() {
             }
             val labelText = collected.take(12).joinToString(", ")
             val visualHash = perceptualHash(frame)
-            val lower = labelText.lowercase(Locale.ROOT)
-            val category = when {
-                listOf("person","people","human","face","crowd","man","woman","child").any { lower.contains(it) } -> "İnsan"
-                listOf("animal","dog","cat","bird","horse","fish","wildlife","bear","insect").any { lower.contains(it) } -> "Hayvan"
-                listOf("building","house","architecture","skyscraper","church","castle","bridge").any { lower.contains(it) } -> "Bina"
-                listOf("tree","flower","plant","forest","mountain","beach","lake","ocean","landscape").any { lower.contains(it) } -> "Doğa"
-                listOf("car","vehicle","truck","bicycle","motorcycle","airplane","boat").any { lower.contains(it) } -> "Araç"
-                else -> "Diğer"
-            }
+            val category = inferCategory(labelText)
             val all = JSONArray(prefs.getString("gallery_items", "[]"))
             val similar = findSimilarCollection(all, visualHash, labelText)
             val groupId = similar?.groupId ?: ("koleksiyon_" + System.currentTimeMillis())
@@ -573,16 +591,7 @@ class MainActivity : Activity() {
                 }
                 val labelText = strong.joinToString(", ") { it.text }
                 val visualHash = perceptualHash(bitmap)
-                val lower = labelText.lowercase(Locale.ROOT)
-                val category = when {
-                    listOf("person","people","human","face","crowd","man","woman","child").any { lower.contains(it) } -> "İnsan"
-                    listOf("animal","dog","cat","bird","horse","fish","wildlife","bear","insect").any { lower.contains(it) } -> "Hayvan"
-                    listOf("building","house","architecture","skyscraper","church","castle","bridge").any { lower.contains(it) } -> "Bina"
-                    listOf("tree","flower","plant","forest","mountain","beach","lake","ocean","landscape").any { lower.contains(it) } -> "Doğa"
-                    listOf("car","vehicle","truck","bicycle","motorcycle","airplane","boat").any { lower.contains(it) } -> "Araç"
-                    listOf("text","document","book","poster","sign","receipt").any { lower.contains(it) } -> "Yazı / Belge"
-                    else -> "Diğer"
-                }
+                val category = inferCategory(labelText)
                 val all = JSONArray(prefs.getString("gallery_items", "[]"))
                 if (all.length() >= galleryLimit) { bitmap.recycle(); runOnUiThread { status.text = "Galeri sınırı doldu; ayarlardan artırabilirsin." }; return@execute }
                 val similar = findSimilarCollection(all, visualHash, labelText)
