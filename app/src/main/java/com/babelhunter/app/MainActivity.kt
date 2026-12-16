@@ -39,13 +39,6 @@ class MainActivity : Activity() {
     private var scrolling = false
     private var speed = 3
     private var scanId = 0
-    private val scrollTask = object : Runnable {
-        override fun run() {
-            if (!scrolling) return
-            web.evaluateJavascript("window.scrollBy(0," + speed + ")", null)
-            handler.postDelayed(this, 32)
-        }
-    }
     private data class Match(val bitmap: Bitmap, val labels: String, val url: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,7 +130,11 @@ class MainActivity : Activity() {
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(65, 132, 242))
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) { speed = p + 1; speedText.text = "HIZ  " + speed }
+                override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) {
+                    speed = p + 1
+                    speedText.text = "HIZ  " + speed
+                    if (scrolling) web.evaluateJavascript("window.__bhSetSpeed && window.__bhSetSpeed($speed)", null)
+                }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
@@ -174,13 +171,48 @@ class MainActivity : Activity() {
 
     private fun startScroll() {
         if (web.url == null) { status.text = "Önce bir web sitesi aç."; return }
-        if (!scrolling) { scrolling = true; status.text = "Otomatik kaydırma açık"; handler.post(scrollTask) }
+        if (scrolling) return
+        scrolling = true
+        status.text = "Görseller arasında otomatik geçiş başladı"
+        val script = """
+            (function(){
+              if(window.__bhTimer) clearInterval(window.__bhTimer);
+              window.__bhSpeed=$speed;
+              window.__bhIndex=-1;
+              window.__bhLastMove=0;
+              window.__bhImages=function(){
+                return Array.from(document.querySelectorAll('img')).filter(function(i){
+                  var r=i.getBoundingClientRect();
+                  var s=i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src');
+                  return !!s && (i.naturalWidth>60 || r.width>80) && (i.naturalHeight>40 || r.height>60);
+                });
+              };
+              window.__bhSetSpeed=function(v){window.__bhSpeed=v;};
+              window.__bhTimer=setInterval(function(){
+                var imgs=window.__bhImages();
+                var now=Date.now();
+                if(imgs.length && now-window.__bhLastMove>2400){
+                  window.__bhIndex=(window.__bhIndex+1)%imgs.length;
+                  var el=imgs[window.__bhIndex];
+                  try{el.scrollIntoView({behavior:'smooth',block:'center',inline:'nearest'});}catch(e){}
+                  window.__bhLastMove=now;
+                } else if(!imgs.length){
+                  var sc=document.scrollingElement||document.documentElement;
+                  var max=Math.max(0,sc.scrollHeight-window.innerHeight);
+                  var next=sc.scrollTop+window.__bhSpeed*3;
+                  if(next>=max-2){sc.scrollTop=0;} else {sc.scrollTop=next;}
+                }
+              },80);
+              return 'started';
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(script, null)
     }
 
     private fun stopScroll() {
         scrolling = false
-        handler.removeCallbacks(scrollTask)
-        if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Kaydırma durduruldu"
+        if (::web.isInitialized) web.evaluateJavascript("if(window.__bhTimer){clearInterval(window.__bhTimer);window.__bhTimer=null;}", null)
+        if (::status.isInitialized && ::web.isInitialized && web.url != null) status.text = "Otomatik geçiş durduruldu"
     }
 
     private fun scanImages() {
@@ -192,7 +224,7 @@ class MainActivity : Activity() {
         results.removeAllViews()
         resultScroller.visibility = View.GONE
         status.text = "Sayfadaki görseller taranıyor…"
-        val js = "(function(){var a=[...document.images].map(i=>i.currentSrc||i.src||i.getAttribute('data-src')).filter(Boolean);return JSON.stringify([...new Set(a)].filter(u=>/^https?:/i.test(u)).slice(0,40));})()"
+        val js = "(function(){var a=[...document.images].map(i=>i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src')||((i.getAttribute('srcset')||'').split(',')[0]||'').trim().split(' ')[0]).filter(Boolean);return JSON.stringify([...new Set(a)].filter(u=>/^https?:/i.test(u)).slice(0,120));})()"
         web.evaluateJavascript(js) { raw ->
             if (id != scanId) return@evaluateJavascript
             try {
@@ -212,7 +244,21 @@ class MainActivity : Activity() {
                             val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
                             val labelText = labels.sortedByDescending { it.confidence }.take(5).joinToString(", ") { it.text }
                             val term = requestedTerm
-                            val match = term.isBlank() || term.split(Regex("\\s+")).any { word -> word.length > 1 && labelText.lowercase(Locale.ROOT).contains(word) }
+                            val normalizedLabels = labelText.lowercase(Locale.ROOT)
+                            val synonyms = mapOf(
+                                "kedi" to listOf("cat","kitten","feline"), "cat" to listOf("cat","kitten","feline"),
+                                "köpek" to listOf("dog","puppy","canine"), "dog" to listOf("dog","puppy","canine"),
+                                "araba" to listOf("car","vehicle","automobile"), "car" to listOf("car","vehicle","automobile"),
+                                "insan" to listOf("person","people","human"), "people" to listOf("person","people","human"),
+                                "bina" to listOf("building","architecture","house"), "building" to listOf("building","architecture","house"),
+                                "kuş" to listOf("bird"), "bird" to listOf("bird"),
+                                "çiçek" to listOf("flower","plant"), "flower" to listOf("flower","plant"),
+                                "deniz" to listOf("ocean","sea","water"), "sea" to listOf("ocean","sea","water")
+                            )
+                            val terms = term.split(Regex("\\s+")).filter { it.length > 1 }
+                            val match = terms.isEmpty() || terms.any { word ->
+                                (synonyms[word] ?: listOf(word)).any { normalizedLabels.contains(it) }
+                            }
                             if (match) matches.add(Match(bitmap, labelText.ifBlank { "Tanımlanamadı" }, imageUrl)) else bitmap.recycle()
                             done++
                             runOnUiThread { if (id == scanId) status.text = "Analiz " + done + " / " + urls.size }
